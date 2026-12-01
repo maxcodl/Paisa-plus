@@ -111,10 +111,12 @@ val BankApp.display get() = label.ifEmpty { str(R.string.other) }
 
 /** "UPI · Google Pay", "Bank app · iMobile Pay", "Tap to pay"; null when the transaction has no method. */
 fun ExpenseEntity.methodLabel(): String? {
-    val m = method?.let { n -> PaymentMethod.entries.firstOrNull { it.name == n } } ?: return null
+    val raw = method?.takeIf { it.isNotEmpty() } ?: return null
+    val m = PaymentMethod.entries.firstOrNull { it.name == raw } ?: return raw // a payment type you typed yourself
     val app = when (m) {
-        PaymentMethod.UPI -> upiApp?.let { n -> UpiApp.entries.firstOrNull { it.name == n } }?.display
-        PaymentMethod.BANK_APP -> upiApp?.let { n -> BankApp.entries.firstOrNull { it.name == n } }?.display
+        // A name that isn't a built-in app is one you typed yourself: shown as is.
+        PaymentMethod.UPI -> upiApp?.let { n -> UpiApp.entries.firstOrNull { it.name == n }?.display ?: n }
+        PaymentMethod.BANK_APP -> upiApp?.let { n -> BankApp.entries.firstOrNull { it.name == n }?.display ?: n }
         else -> null
     }
     return listOfNotNull(m.label, app).joinToString(" · ")

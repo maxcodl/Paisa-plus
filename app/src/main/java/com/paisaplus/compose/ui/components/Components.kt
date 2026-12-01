@@ -59,6 +59,7 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -85,6 +86,7 @@ import com.paisaplus.compose.ui.theme.LocalGlass
 import com.paisaplus.compose.ui.theme.LocalIconStyle
 import com.paisaplus.compose.data.IconStyle
 import androidx.compose.material3.MaterialShapes
+import com.paisaplus.compose.ui.theme.cardGlass
 import com.paisaplus.compose.ui.theme.glass
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.contentColorFor
@@ -142,7 +144,10 @@ fun Modifier.segmented(index: Int, count: Int): Modifier {
         topStart = if (first) big else small, topEnd = if (first) big else small,
         bottomStart = if (last) big else small, bottomEnd = if (last) big else small,
     )
-    return padding(bottom = if (last) 8.dp else 2.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
+    val glass = LocalGlass.current
+    val fill = MaterialTheme.colorScheme.surfaceContainer
+    // Same glass as the cards, so grouped rows and tiles match when glass is on.
+    return padding(bottom = if (last) 8.dp else 2.dp).then(if (glass != null) Modifier.cardGlass(glass, shape, fill).clip(shape) else Modifier.clip(shape).background(fill))
 }
 
 /** Small text pill for a transaction row ("Group payment", a card's last 4). */
@@ -177,11 +182,10 @@ fun WrapText(text: String, modifier: Modifier = Modifier, style: TextStyle = Loc
 /** Pill segmented control: filled pill on the selected segment. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun <T> SegmentedTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> SegmentedTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier, glass: com.paisaplus.compose.ui.theme.Glass? = LocalGlass.current) {
     val c = MaterialTheme.colorScheme
     val p = LocalPaisaColors.current
     val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
-    val glass = LocalGlass.current
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
@@ -247,7 +251,8 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 fun OptionCard(icon: ImageVector, text: String, onClick: () -> Unit, modifier: Modifier = Modifier, trailing: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight) {
     val c = MaterialTheme.colorScheme
-    Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent, border = BorderStroke(1.dp, c.outlineVariant), modifier = modifier.fillMaxWidth()) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent, border = BorderStroke(1.dp, c.outlineVariant), modifier = modifier.fillMaxWidth().pressScale(src), interactionSource = src) {
         Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).background(c.primaryContainer.copy(alpha = 0.6f), CircleShape), Alignment.Center) {
                 Icon(icon, null, tint = c.primary, modifier = Modifier.size(20.dp))
@@ -322,24 +327,25 @@ fun ExpressiveIcon(icon: ImageVector, index: Int, size: Dp = 40.dp, shaped: Bool
     }
 }
 
-/** Flat rounded card (20dp); liquid glass tinted by [color] when glass is on. */
+/** Flat rounded card (extra-large corner); liquid glass tinted by [color] when glass is on. */
 @Composable
 fun TintCard(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
     onClick: (() -> Unit)? = null,
-    shape: Shape = MaterialTheme.shapes.large,
+    shape: Shape = MaterialTheme.shapes.extraLarge, // the same corner as the grouped rows and hero cards
     content: @Composable () -> Unit,
 ) {
     val glass = LocalGlass.current
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     if (glass != null) Box(
-        modifier.glass(glass, shape, color, alpha = 0.55f).clip(shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        modifier.then(if (onClick != null) Modifier.pressScale(src) else Modifier).cardGlass(glass, shape, color).clip(shape)
+            .then(if (onClick != null) Modifier.clickable(src, androidx.compose.foundation.LocalIndication.current, onClick = onClick) else Modifier),
         propagateMinConstraints = true,
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColorFor(color), content = content)
     }
-    else if (onClick != null) Surface(onClick = onClick, color = color, shape = shape, modifier = modifier, content = content)
+    else if (onClick != null) Surface(onClick = onClick, color = color, shape = shape, modifier = modifier.pressScale(src), interactionSource = src, content = content)
     else Surface(color = color, shape = shape, modifier = modifier, content = content)
 }
 
@@ -394,7 +400,7 @@ fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier, a
 }
 
 @Composable
-fun TransactionRow(e: ExpenseEntity, category: CategoryEntity?, accountName: String?, modifier: Modifier = Modifier, badge: (@Composable () -> Unit)? = null) {
+fun TransactionRow(e: ExpenseEntity, category: CategoryEntity?, accountName: String?, modifier: Modifier = Modifier, badge: (@Composable () -> Unit)? = null, showDate: Boolean = false) {
     Row(modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         IconBadge(paisaIcon(category?.icon ?: MDI_TAG), category?.let { Color(it.color) }, size = 52.dp, autoHue = true, shape = MaterialTheme.shapes.large)
         Spacer(Modifier.width(16.dp))
@@ -402,7 +408,8 @@ fun TransactionRow(e: ExpenseEntity, category: CategoryEntity?, accountName: Str
             Text(e.name.ifBlank { category?.name ?: str(R.string.transaction) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Imported rows carry a date only (midnight); a "12:00 AM" on each of them is noise.
             val at = java.time.Instant.ofEpochMilli(e.time).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
-            val meta = listOfNotNull(at.takeIf { it != java.time.LocalTime.MIDNIGHT }?.format(timeFmt), accountName, e.methodLabel())
+            val day = if (showDate) java.time.Instant.ofEpochMilli(e.time).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(com.paisaplus.compose.ui.dayFmt) else null
+            val meta = listOfNotNull(day, at.takeIf { it != java.time.LocalTime.MIDNIGHT }?.format(timeFmt), accountName, e.methodLabel())
                 .joinToString(" • ").ifEmpty { if (category == null) str(R.string.no_category_or_account) else null }
             if (meta != null) Text(
                 meta,
@@ -433,6 +440,10 @@ val LocalTopBarBehavior = androidx.compose.runtime.staticCompositionLocalOf<andr
 @Composable
 fun topBarContainer(): Color = MaterialTheme.colorScheme.surface.let { if (it.alpha == 0f) Color.Transparent else it }
 
+/** Bar fill once content scrolls under it: the surface, or a see-through version of it when glass is on. */
+@Composable
+fun topBarScrolledContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.let { if (LocalGlass.current != null) it.copy(alpha = 0.72f) else it }
+
 /** Top bar; [onBack] null hides the arrow (tab destinations). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -444,7 +455,7 @@ fun BackTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowSco
             if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.back)) }
         },
         actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = topBarContainer(), scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = topBarContainer(), scrolledContainerColor = topBarScrolledContainer()),
     )
 
 /** Modal sheet state that opens fully expanded (replaces the deprecated skipPartiallyExpanded overload). */
@@ -458,13 +469,13 @@ fun rememberSheetState() = androidx.compose.material3.rememberBottomSheetState(
 /** Profile picture (or the name's initial) in Material's 9-sided cookie shape. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun Avatar(image: String, name: String, size: Dp, modifier: Modifier = Modifier) {
+fun Avatar(image: String, name: String, size: Dp, modifier: Modifier = Modifier, round: Boolean = false) {
     val bmp by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, image) {
         value = if (image.isEmpty()) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { android.graphics.BitmapFactory.decodeFile(image)?.asImageBitmap() }.getOrNull()
         }
     }
-    val shape = androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()
+    val shape = if (round) CircleShape else androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()
     Box(modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
         val b = bmp
         if (b != null) androidx.compose.foundation.Image(b, null, Modifier.size(size), contentScale = androidx.compose.ui.layout.ContentScale.Crop)

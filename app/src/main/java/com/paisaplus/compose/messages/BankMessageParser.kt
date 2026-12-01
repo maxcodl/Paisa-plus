@@ -35,8 +35,9 @@ object BankMessageParser {
     private val validMoney = Regex("""(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?""")
     private val account = rx("""\b(?:a/c|acct|account|acc|card|ac)\s*(?:(?:no\.?|number|ending(?:\s+with)?|ends?\s+with|xx)\s*[:.-]?\s*)*(?:[0-9]*[xX*•]+)*(\d{3,18})\b""")
     private val reference = rx("""\b(?:upi\s+ref(?:erence)?|rrn|ref(?:erence)?|utr|txn\s*(?:id|no)|transaction\s*(?:id|no))\s*(?:no\.?)?\s*[:#.-]?\s*([a-z0-9]{6,40})\b|\bUPI\s*[:#-]?\s*(\d{8,20})\b""")
-    private val payee = rx("""(?:\bInfo\s*:\s*|\bat\s+|\bon\s+(?=[A-Za-z])|\bto\s+(?!your\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9]))|\bfrom\s+(?!your\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9])))(.+?)(?=\s+(?:on|using|via|from|to|at|ref|upi|avl|available|balance)\b|[.;\n]|$)""")
-    private val beneficiaryCredit = rx(""";\s*([a-z][a-z0-9 @&'_/-]{1,90}?)\s+credited(?=[.;])|\band\s+credited\s+to\s+(.+?)(?=\s+(?:via|on|ref)\b|[.;]|$)""")
+    private val payee = rx("""(?:\bfor\s+UPI-\d+-|\bInfo\s*:\s*|\bat\s+|\bon\s+(?=[A-Za-z])|\bto\s+(?!your\b|dispute\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9]))|\bfrom\s+(?!your\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9])))(.+?)(?=\s+(?:on|using|via|from|to|at|ref|upi|avl|available|balance)\b|[.;\n]|$)""")
+    private val axioLink = rx("""https://u\.axio\.ac/\S*""")
+    private val beneficiaryCredit = rx(""";\s*([a-z0-9][a-z0-9 @&'_/-]{1,90}?)\s+credited(?=[.;])|\band\s+credited\s+to\s+(.+?)(?=\s+(?:via|on|ref)\b|[.;]|$)""")
     private val ownedAccountWords = rx("""\b(account|a/c|acct|card|bank|your|my|own|another)\b""")
     private val reversal = rx("""\brevers(?:al|ed)\b""")
     private val mandate = rx("""\bmandate\b""")
@@ -59,12 +60,13 @@ object BankMessageParser {
         // Many real alerts add a dispute or offer link; links can't authenticate a bank, so such alerts only go to Review.
         val hasLink = links.containsMatchIn(text)
         if (foreignCurrency.containsMatchIn(text)) return ignored("Only INR transaction alerts are supported")
-        // Amazon Pay Later (Axio): an expense with only an amount. Its link keeps it in Review.
+        // Amazon Pay Later (Axio): an expense with only an amount. Axio's own link doesn't hold a purchase back; any other link does, and an EMI total always waits in Review.
         AutoAdd.payLater.find(text)?.let { m ->
             val s = m.groupValues[1]
             if (!validMoney.matches(s)) return ignored("Invalid amount formatting")
             val paise = runCatching { BigDecimal(s.replace(",", "")).movePointRight(2).longValueExact() }.getOrNull()?.takeIf { it > 0 } ?: return ignored("Invalid amount")
-            return MessageParseResult.Candidate(ParsedBankMessage(paise, TransactionType.EXPENSE, null, null, null, false, 1.0, hasLink))
+            val review = AutoAdd.payLaterEmi.containsMatchIn(text) || links.containsMatchIn(text.replace(axioLink, ""))
+            return MessageParseResult.Candidate(ParsedBankMessage(paise, TransactionType.EXPENSE, null, null, null, false, 1.0, review))
         }
         val beneficiary = beneficiaryCredit.findAll(text).firstOrNull { match ->
             val name = match.groupValues.drop(1).first { it.isNotBlank() }

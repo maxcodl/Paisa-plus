@@ -11,6 +11,12 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AutoAddTest {
+    @Test fun upiChipsFollowTheTickedApps() {
+        assertEquals(listOf(UpiApp.OTHER), AutoAdd.upiChipApps(emptySet()))
+        assertEquals(listOf(UpiApp.GPAY, UpiApp.AMAZON, UpiApp.OTHER), AutoAdd.upiChipApps(setOf("com.google.android.apps.nbu.paisa.user", "in.amazon.mShop.android.shopping", "com.fedmobile")))
+        assertEquals(listOf(UpiApp.NUBANK, UpiApp.OTHER), AutoAdd.upiChipApps(emptySet(), saved = "NUBANK"))
+    }
+
     private fun acct(id: Long, number: String, type: CardType = CardType.BANK) = AccountEntity(id, "A$id", 0, "Bank", number, type)
 
     @Test fun accountByLastDigits() {
@@ -68,10 +74,27 @@ class AutoAddTest {
         val p = (BankMessageParser.parse(body) as MessageParseResult.Candidate).transaction
         assertEquals(23395L, p.amountPaise)
         assertEquals(TransactionType.EXPENSE, p.type)
-        assertEquals(true, p.hasLink)
+        assertEquals(false, p.hasLink)
+        assertEquals("Amazon Pay Later", AutoAdd.payee(null, body))
+        fun link(url: String) = (BankMessageParser.parse("Thank you for availing Pay Later credit of Rs233.95. For more info click $url -axio") as MessageParseResult.Candidate).transaction.hasLink
+        assertEquals(true, link("https://u.axio.ac.evil.com/x"))
+        assertEquals(true, link("https://u.axio.ac/x https://evil.com/y"))
+        assertEquals(true, link("http://u.axio.ac/x"))
         val list = listOf(AccountEntity(1, "Amazon Pay Later", 0, "Amazon Pay", "", CardType.CREDIT), AccountEntity(2, "ICICI Savings", 0, "ICICI Bank", "", CardType.BANK))
         assertEquals(1L, AutoAdd.account(list, null, body)?.id)
         assertEquals(23700L, (BankMessageParser.parse("Thank you for availing Pay Later credit of Rs237.0. For more info click https://u.axio.ac/axo/x") as MessageParseResult.Candidate).transaction.amountPaise)
+    }
+
+    @Test fun amazonPayLaterEmi() {
+        val body = "Thanks for availing Rs6539.31 Pay Later credit. For more info on EMI, Rate of Interest & Tenure click https://u.axio.ac/axo/ii0DSVRT4olo4D -axio"
+        val p = (BankMessageParser.parse(body) as MessageParseResult.Candidate).transaction
+        assertEquals(653931L, p.amountPaise)
+        assertEquals(true, p.hasLink)
+        assertEquals("Amazon Pay Later EMI", AutoAdd.payee(null, body))
+        val emi = com.paisaplus.compose.data.LoanEntity(1, "Amazon Pay Later", com.paisaplus.compose.data.LoanKind.EMI, "Amazon Pay Later", 2179.77, 3, 0, 6539.31, 0L, true, 0)
+        assertEquals(true, AutoAdd.payLaterEmiTracked(listOf(emi), 653931L))
+        assertEquals(false, AutoAdd.payLaterEmiTracked(listOf(emi), 400000L))
+        assertEquals(false, AutoAdd.payLaterEmiTracked(listOf(emi.copy(account = "ICICI Mastercard")), 653931L))
     }
 
     @Test fun secondLegIsOwnAccount() {
@@ -130,6 +153,9 @@ class AutoAddTest {
     @Test fun upiAppNotices() {
         AutoAdd.upiNotice("Paid ₹250 to Swiggy successfully")!!.let { assertEquals(25000L, it.amountPaise); assertEquals("Swiggy", it.payee); assertEquals(TransactionType.EXPENSE, it.type) }
         AutoAdd.upiNotice("₹1,200 received from Rahul Kumar")!!.let { assertEquals(120000L, it.amountPaise); assertEquals(TransactionType.INCOME, it.type) }
+        AutoAdd.upiNotice("₹231.00 received from ANUSURI SRI KOUSIK Deposited in your ICICI bank on 06 November at 12:25 AM. Tap to view details")!!.let { assertEquals(23100L, it.amountPaise); assertEquals("ANUSURI SRI KOUSIK", it.payee); assertEquals(TransactionType.INCOME, it.type) }
+        AutoAdd.upiNotice("Amina B paid you ₹1,700.00")!!.let { assertEquals(170000L, it.amountPaise); assertEquals("Amina B", it.payee); assertEquals(TransactionType.INCOME, it.type) }
+        assertEquals(TransactionType.INCOME, AutoAdd.upiNotice("Nittu sent you ₹21")?.type)
         assertNull(AutoAdd.upiNotice("Rahul requested ₹500 from you"))
         assertNull(AutoAdd.upiNotice("You won ₹10 cashback"))
     }

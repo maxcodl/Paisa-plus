@@ -23,7 +23,7 @@ enum class BalanceMode(val label: String) {
     }
 }
 
-data class CardBill(val card: String, val date: LocalDate, val amount: Double)
+data class CardBill(val card: String, val date: LocalDate, val amount: Double, val minPaid: Boolean = false)
 
 data class BalanceSummary(
     val total: Double,
@@ -53,7 +53,7 @@ fun balanceSummary(accounts: List<AccountEntity>, expenses: List<ExpenseEntity>,
     // Cards sharing a limit are billed together by the bank: one row per group, due on its earliest due date.
     val bills = cards.groupBy { it.limitGroup?.trim()?.lowercase()?.ifEmpty { null } ?: "#${it.id}" }.values.mapNotNull { members ->
         val b = combineBills(members.mapNotNull { nextBill(it, expenses, loans, today, zone, statements, accounts) }) ?: return@mapNotNull null
-        CardBill(if (members.size > 1) members.first().limitGroup!!.trim() else members.first().name, b.due ?: b.date, b.total.coerceAtLeast(0.0))
+        CardBill(if (members.size > 1) members.first().limitGroup!!.trim() else members.first().name, b.due ?: b.date, b.total.coerceAtLeast(0.0), b.minPaid)
     }.sortedBy { it.date }
     return BalanceSummary(
         total = accounts.sumOf { it.amount },

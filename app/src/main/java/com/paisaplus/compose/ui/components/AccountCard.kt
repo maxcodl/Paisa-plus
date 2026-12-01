@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,8 +62,8 @@ fun AccountHeroCard(row: AccountRow, hidden: Boolean, modifier: Modifier = Modif
     val a = row.account
     val c = MaterialTheme.colorScheme
     val credit = a.cardType == CardType.CREDIT
-    val bg = if (credit) c.primary else c.secondary
-    val fg = if (credit) c.onPrimary else c.onSecondary
+    val bg = if (credit) c.primary else c.tertiary // secondary is a muted grey-blue: bank cards read washed out
+    val fg = if (credit) c.onPrimary else c.onTertiary
     val last4 = a.number.takeLast(4)
     val masked = if (credit) "•••• ${last4.ifBlank { "----" }}" else if (last4.isNotBlank()) "·· $last4" else a.cardType.label
     val owed = if (credit) row.totalOutstanding else a.amount
@@ -87,17 +90,11 @@ fun AccountHeroCard(row: AccountRow, hidden: Boolean, modifier: Modifier = Modif
             Column(Modifier.padding(vertical = 12.dp)) {
             Text(if (credit) str(R.string.total_outstanding) else str(R.string.balance), style = MaterialTheme.typography.labelLarge, color = fg.copy(alpha = 0.75f))
             AmountText(owed, style = MaterialTheme.typography.headlineLargeEmphasized, color = fg, hidden = hidden)
-            if (credit) Text(
-                // An EMI whose purchase is already on the card sits inside what's owed: show it on the EMI side, like the other cards (the total is unchanged).
-                str(R.string.owed_x_emi_x, moneyOrHidden(row.owed - row.emiIncluded, hidden), moneyOrHidden(row.emiRemaining + row.emiIncluded, hidden)),
-                style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            // An EMI whose purchase is already on the card sits inside what's owed: show it on the EMI side, like the other cards (the total is unchanged).
+            val emi = row.emiRemaining + row.emiIncluded
+            if (credit && emi > 0) OwedEmi(row.owed - row.emiIncluded, emi, hidden, fg)
             row.nextBill?.takeIf { credit }?.let { BillLine(it, hidden, fg) }
-            if (u != null) Text(
-                str(R.string.available_x_of_x_2, moneyOrHidden(u.available, hidden), money(u.limit)) +
-                    (u.shared.takeIf { it.isNotEmpty() }?.let { s -> str(R.string.shared_with_x, s.joinToString { it.name }) } ?: ""),
-                style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            if (u != null) LimitBar(u.used, u.available, u.limit, hidden, fg, u.shared.takeIf { it.isNotEmpty() }?.let { s -> str(R.string.shared_with_x, s.joinToString { it.name }) } ?: "")
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = fg.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -112,10 +109,12 @@ fun AccountHeroCard(row: AccountRow, hidden: Boolean, modifier: Modifier = Modif
 private fun HeroFrame(bg: Color, fg: Color, spoken: String, modifier: Modifier, onClick: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
     val c = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.extraLarge
-    val fill = Brush.linearGradient(listOf(bg, lerp(bg, c.tertiary, 0.7f)), start = Offset.Zero, end = Offset.Infinite)
+    val fill = Brush.linearGradient(listOf(bg, lerp(bg, if (bg == c.tertiary) c.primary else c.tertiary, 0.7f)), start = Offset.Zero, end = Offset.Infinite)
     val glass = LocalGlass.current
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier
+            .then(if (onClick != null) Modifier.pressScale(src, 0.975f) else Modifier)
             .fillMaxWidth()
             .heightIn(min = 200.dp)
             // Glass: the gradient becomes a strong tint so the card still reads as the account's colour.
@@ -125,7 +124,7 @@ private fun HeroFrame(bg: Color, fg: Color, spoken: String, modifier: Modifier, 
                 drawCircle(fg.copy(alpha = 0.10f), 100.dp.toPx(), Offset(size.width + 40.dp.toPx() - 100.dp.toPx(), -60.dp.toPx() + 100.dp.toPx()), style = ring)
                 drawCircle(fg.copy(alpha = 0.07f), 90.dp.toPx(), Offset(size.width - 40.dp.toPx() - 90.dp.toPx(), size.height + 90.dp.toPx() - 90.dp.toPx()), style = ring)
             }
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(src, androidx.compose.foundation.LocalIndication.current, onClick = onClick) else Modifier)
             .clearAndSetSemantics { contentDescription = spoken; if (onClick != null) role = Role.Button }
             .padding(22.dp),
     ) {
@@ -140,8 +139,28 @@ fun AccountEntity.last4Label() = number.takeLast(4).ifBlank { null }?.let { "•
 @Composable
 fun BillLine(b: com.paisaplus.compose.data.NextBill, hidden: Boolean, fg: Color) = Text(
     str(if (b.actual) R.string.bill_x_due_on_x else R.string.est_bill_x_on_x, moneyOrHidden(b.total.coerceAtLeast(0.0), hidden), (b.due ?: b.date).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))),
+    // A chip on the card: the bill is the one thing to act on.
+    Modifier.padding(top = 10.dp).clip(CircleShape).background(fg.copy(alpha = 0.16f)).padding(horizontal = 12.dp, vertical = 5.dp),
     style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
+
+@Composable
+private fun OwedEmi(owed: Double, emi: Double, hidden: Boolean, fg: Color) = Text(
+    str(R.string.owed_x_emi_x, moneyOrHidden(owed, hidden), moneyOrHidden(emi, hidden)),
+    style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+)
+
+/** Limit used as a bar, "available of limit" under it. */
+@Composable
+private fun LimitBar(used: Double, available: Double, limit: Double, hidden: Boolean, fg: Color, extra: String = "") {
+    Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(fg.copy(alpha = 0.22f))) {
+        if (!hidden) Box(Modifier.fillMaxWidth((used / limit).toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(fg))
+    }
+    Text(
+        str(R.string.available_x_of_x_2, moneyOrHidden(available, hidden), money(limit)) + extra, Modifier.padding(top = 6.dp),
+        style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+}
 
 @Composable
 fun GroupHeroCard(g: CardGroup, hidden: Boolean, modifier: Modifier = Modifier, bill: com.paisaplus.compose.data.NextBill? = null, onClick: (() -> Unit)? = null) {
@@ -156,12 +175,11 @@ fun GroupHeroCard(g: CardGroup, hidden: Boolean, modifier: Modifier = Modifier, 
             Icon(CardType.CREDIT.icon, null, tint = fg.copy(alpha = 0.9f), modifier = Modifier.size(28.dp))
         }
         Column(Modifier.padding(vertical = 12.dp)) {
-            val small = MaterialTheme.typography.labelMedium
             Text(str(R.string.total_outstanding), style = MaterialTheme.typography.labelLarge, color = fg.copy(alpha = 0.75f))
             AmountText(u.used, style = MaterialTheme.typography.headlineLargeEmphasized, color = fg, hidden = hidden)
-            Text(str(R.string.owed_x_emi_x, moneyOrHidden(u.owed, hidden), moneyOrHidden(u.emi, hidden)), style = small, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (u.emi > 0) OwedEmi(u.owed, u.emi, hidden, fg)
             bill?.let { BillLine(it, hidden, fg) }
-            Text(str(R.string.available_x_of_x_2, moneyOrHidden(u.available, hidden), money(u.limit)), style = small, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LimitBar(u.used, u.available, u.limit, hidden, fg)
         }
         // Each card of the group: its network logo (when known) and last 4.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

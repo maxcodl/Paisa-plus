@@ -74,10 +74,10 @@ fun AccountsScreen(vm: AppViewModel, outer: PaddingValues, onBack: (() -> Unit)?
     val hidden by vm.hideBalance.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<AccountEntity?>(null) }
     var section by rememberSaveable { mutableStateOf(Section.ACCOUNTS) }
-    // Home's Accounts / Credit cards tile picks the section; consumed once so the tab otherwise keeps its own.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        accountsShowCards?.let { section = if (it) Section.CARDS else Section.ACCOUNTS; accountsShowCards = null }
-    }
+    // Home's Accounts / Credit cards tile picks the section; applied in the first composition (no flash of the wrong list) and consumed once.
+    val picked = remember { accountsShowCards.also { accountsShowCards = null } }
+    var applied by remember { mutableStateOf(false) }
+    if (picked != null && !applied) { applied = true; section = if (picked) Section.CARDS else Section.ACCOUNTS }
     val cards = section == Section.CARDS
     val shown = d.accounts.filter { (it.account.cardType == CardType.CREDIT) == cards }
     Scaffold(

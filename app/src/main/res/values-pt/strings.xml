@@ -110,8 +110,8 @@
     <string name="paid_with_bank_app">Pago pelo app do banco</string>
     <string name="bank_app">App do banco</string>
     <string name="transfer_saved">Transferência salva</string>
-    <string name="banking_apps">Apps de banco</string>
-    <string name="banking_apps_summary">Ler alertas das notificações destes apps</string>
+    <string name="banking_apps">Apps de banco e UPI</string>
+    <string name="banking_apps_summary">Ler alertas das notificações destes apps. Os apps UPI marcados são as opções em Pago com.</string>
     <string name="banking_apps_x">%1$d selecionados</string>
     <string name="source_sms_summary">Alertas do seu app de SMS padrão</string>
     <string name="source_gmail_summary">E-mails do banco mostrados pelo Gmail</string>
@@ -485,6 +485,9 @@
     <string name="saved">Tá salvo</string>
     <string name="couldn_t_save_the_file">Deu ruim pra salvar o arquivo</string>
     <string name="import_bank_statement">Importar extrato do banco</string>
+    <string name="debug_info">Informações de depuração</string>
+    <string name="debug_info_summary">Mostrar ids e o detalhamento de devido, parcelas e uso nos cartões e transações</string>
+    <string name="export_database">Exportar banco de dados</string>
     <string name="download_your_statement">Baixa teu extrato</string>
     <string name="from_your_bank_s_app">Lá no app do banco, exporta o extrato dos meses que tu quer: PDF, Excel ou CSV. Fatura de cartão e empréstimo também rola.</string>
     <string name="turn_it_into_a_paisa">Transforma num CSV do Paisa</string>
@@ -734,6 +737,8 @@
     <string name="merged_into_x">Juntado em %1$s</string>
     <string name="renamed_to_x">Renomeado para %1$s</string>
     <string name="paid_with">Pago com</string>
+    <string name="custom_app">App personalizado</string>
+    <string name="custom_type">Tipo personalizado</string>
     <string name="upi">UPI</string>
     <string name="tap_to_pay">Aproximação</string>
     <string name="swipe">Passar cartão</string>
@@ -748,6 +753,18 @@
     <string name="payment_due_date">Payment due date</string>
     <string name="statement_total">Statement total</string>
     <string name="minimum_due">Minimum due</string>
+    <string name="repayment_schedule">Cronograma de pagamento</string>
+    <string name="import_schedule">Adicionar cronograma</string>
+    <string name="schedule_hint">Cole o CSV: installment_no,due_date,emi,principal,interest,closing_principal</string>
+    <string name="schedule_bad_row_x">A parcela %1$d não pôde ser lida ou não fecha. Nada foi salvo.</string>
+    <string name="schedule_empty">Nenhuma parcela encontrada.</string>
+    <string name="principal_outstanding">Principal em aberto</string>
+    <string name="interest_left">Juros restantes</string>
+    <string name="pay_minimum">Pagar mínimo</string>
+    <string name="mark_as_paid">Marcar como pago</string>
+    <string name="statement">Fatura</string>
+    <string name="mark_unpaid">Marcar como não pago</string>
+    <string name="minimum_paid_x_left">Mínimo pago · restam %1$s</string>
     <string name="app_estimate_x">App estimate: %1$s</string>
     <string name="bank_vs_estimate_x">Bank vs estimate: %1$s</string>
     <string name="past_statements">Past statements</string>
@@ -757,4 +774,71 @@
     <string name="estimate_breakdown">Charges so far + upcoming EMI</string>
     <string name="bill_x_due_on_x">Bill %1$s · due %2$s</string>
     <string name="est_bill_x_on_x">Est. bill %1$s · %2$s</string>
+    <string name="add_purchase_to_card">Adicionar a compra ao cartão</string>
+    <string name="add_purchase_to_card_hint">Registra o principal como uma cobrança hoje, para o cartão bater com o banco</string>
+    <string name="overdue_title_x">Pagamento atrasado: %1$s</string>
+    <string name="overdue_text_x_on_x">₹%1$s venceu em %2$s e parece não pago</string>
+    <string name="mark_installment_paid">Marcar a parcela deste mês como paga</string>
+    <string name="likely_card_bill">Provável fatura do cartão</string>
+    <string name="welcome_messages">Mensagens de boas-vindas</string>
+    <string name="welcome_messages_hint">Uma por linha, misturadas às do app. Coloque *asteriscos* em volta de uma palavra para colori-la. A tela inicial mostra uma nova a cada abertura.</string>
+    <string-array name="welcome_morning">
+        <item>Vamos fazer o *dia* valer.</item>
+        <item>Começo novo, *orçamento* novo.</item>
+        <item>Primeiro o *café*, depois os números.</item>
+        <item>Pequenas *economias* somam.</item>
+        <item>Um olhar tranquilo sobre o seu *dinheiro*.</item>
+    </string-array>
+    <string-array name="welcome_afternoon">
+        <item>Metade do caminho. Veja seus *gastos*.</item>
+        <item>Fique de olho nas *pequenas coisas*.</item>
+        <item>Seu *eu do futuro* agradece.</item>
+        <item>Gaste com *propósito* hoje.</item>
+        <item>*Constância* vence o mês.</item>
+    </string-array>
+    <string-array name="welcome_evening">
+        <item>Feche o dia e some os *números*.</item>
+        <item>Tudo *contabilizado*?</item>
+        <item>O orçamento de amanhã começa *hoje*.</item>
+        <item>Bom trabalho acompanhando *tudo*.</item>
+        <item>Hora de registrar os *gastos* de hoje.</item>
+    </string-array>
+    <string name="wave">Onda</string>
+    <string name="use_theme_colour">Usar cor do tema (Monet)</string>
+    <string name="first_colour">Primeira cor</string>
+    <string name="second_colour">Segunda cor</string>
+    <string name="diagonal">Diagonal</string>
+    <string name="vertical">Vertical</string>
+    <string name="horizontal">Horizontal</string>
+    <string name="radial">Radial</string>
+    <string-array name="greeting_morning">
+        <item>Bom dia</item>
+        <item>Acorde e brilhe</item>
+        <item>Olá</item>
+        <item>Oi, madrugador</item>
+    </string-array>
+    <string-array name="greeting_afternoon">
+        <item>Boa tarde</item>
+        <item>Olá</item>
+        <item>Oi</item>
+        <item>Bem-vindo de volta</item>
+    </string-array>
+    <string-array name="greeting_evening">
+        <item>Boa noite</item>
+        <item>Olá</item>
+        <item>Oi de novo</item>
+        <item>Bem-vindo de volta</item>
+    </string-array>
+    <string name="overdue">Atrasado</string>
+    <string name="tomorrow">Amanhã</string>
+    <string name="in_n_days">em %1$d dias</string>
+    <string name="message_paid_from">Pago de</string>
+    <string name="message_paid_to_card">Pago ao cartão</string>
+    <string name="export_csv">Exportar CSV</string>
+    <string name="export_csv_summary">Todas as transações com conta, categoria e nota; pode ser importado de novo</string>
+    <string name="export_loans_csv">Exportar empréstimos CSV</string>
+    <string name="export_loans_csv_summary">Todos os empréstimos e parcelas com todas as configurações</string>
+    <string name="import_loans_csv">Importar empréstimos CSV</string>
+    <string name="import_loans_csv_summary">Adiciona empréstimos ou atualiza os de mesmo nome, rótulo e conta</string>
+    <string name="loans_imported_x">%1$d empréstimos importados</string>
 </resources>

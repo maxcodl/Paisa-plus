@@ -45,6 +45,7 @@ class AutoPostWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         if (poster.run() > 0) com.paisaplus.compose.widget.BalanceWidget.refresh(applicationContext)
         Reminders.reschedule(applicationContext, db)
+        Reminders.overdue(applicationContext, db)
         return Result.success()
     }
 }
@@ -137,7 +138,7 @@ object Reminders {
         cards.forEach { c ->
             val b = com.paisaplus.compose.data.nextBill(c, expenses, loans, today, zone, statements, accounts) ?: return@forEach
             val due = b.due ?: return@forEach
-            if (b.total <= 0) return@forEach
+            if (b.total <= 0 || b.minPaid) return@forEach
             val id = 1_000_000L + c.id
             queue("card${c.id}", id, c.name, b.total, due, 0, "statement/${c.id}")
             if (c.remindDays > 0) queue("card${c.id}-early", id, c.name, b.total, due.minusDays(c.remindDays.toLong()), c.remindDays, "statement/${c.id}")
@@ -147,12 +148,28 @@ object Reminders {
             val due = Instant.ofEpochMilli(l.nextDue).atZone(zone).toLocalDate()
             val id = 2_000_000L + l.id
             val name = l.label.ifBlank { l.name }
-            queue("loan${l.id}", id, name, l.emi, due, 0, "loan/${l.id}")
-            if (l.remindDays > 0) queue("loan${l.id}-early", id, name, l.emi, due.minusDays(l.remindDays.toLong()), l.remindDays, "loan/${l.id}")
+            queue("loan${l.id}", id, name, l.nextEmi, due, 0, "loan/${l.id}")
+            if (l.remindDays > 0) queue("loan${l.id}-early", id, name, l.nextEmi, due.minusDays(l.remindDays.toLong()), l.remindDays, "loan/${l.id}")
         }
     }
 
-    fun show(ctx: Context, id: Long, name: String, amount: String, text: String? = null, route: String? = null) {
+    /** Card bills and bank-loan debits that came due in the last few days without a matching payment (checked daily). */
+    suspend fun overdue(ctx: Context, db: PaisaDatabase) {
+        val zone = ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val accounts = db.accounts().list(); val expenses = db.expenses().list(); val loans = db.loans().list()
+        fun fmt(v: Double) = java.text.NumberFormat.getInstance().apply { maximumFractionDigits = 0 }.format(v)
+        fun day(d: java.time.LocalDate) = d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+        com.paisaplus.compose.data.overdueCards(accounts, expenses, loans, db.statements().list(), today, zone).forEach { (c, b) ->
+            show(ctx, 1_500_000L + c.id, c.name, "", str(R.string.overdue_text_x_on_x, fmt(b.total), day(b.due ?: today)), "statement/${c.id}", str(R.string.overdue_title_x, c.name))
+        }
+        com.paisaplus.compose.data.missedLoans(loans, accounts, expenses, today, zone, db.payeeAlias().list()).forEach { (l, due) ->
+            val name = l.label.ifBlank { l.name }
+            show(ctx, 2_500_000L + l.id, name, "", str(R.string.overdue_text_x_on_x, fmt(l.nextEmi), day(due)), "loan/${l.id}", str(R.string.overdue_title_x, name))
+        }
+    }
+
+    fun show(ctx: Context, id: Long, name: String, amount: String, text: String? = null, route: String? = null, title: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -162,7 +179,7 @@ object Reminders {
             id.toInt(),
             NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_paisa)
-                .setContentTitle(str(R.string.upcoming_x, name))
+                .setContentTitle(title ?: str(R.string.upcoming_x, name))
                 .setContentText(text ?: str(R.string.x_due_today, amount))
                 .setContentIntent(PendingIntent.getActivity(
                     ctx, id.toInt(),

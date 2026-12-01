@@ -31,6 +31,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.paisaplus.compose.data.BgMode
+import com.paisaplus.compose.data.GradientDir
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
@@ -246,7 +247,10 @@ private fun scaledShapes(k: Float) = Shapes(
 @Composable
 private fun Backdrop(s: ThemeSettings, dark: Boolean, themeBg: Color, glow: Pair<Color, Color>, enabled: Boolean, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val base = if (s.bg == BgMode.THEME) themeBg else if (dark) Color(0xFF1A110E) else Color(0xFFFFF8F6)
+    // THEME / WAVE (and a themed gradient) keep the theme's own background; the rest paint over a fixed dark or light base.
+    val themed = s.bg == BgMode.THEME || s.bg == BgMode.WAVE || (s.bg == BgMode.GRADIENT && s.gradientThemed)
+    val custom = s.bg == BgMode.SOLID || s.bg == BgMode.GRADIENT || s.bg == BgMode.IMAGE
+    val base = if (themed) themeBg else if (dark) Color(0xFF1A110E) else Color(0xFFFFF8F6)
     val layer = rememberLayerBackdrop()
     val image by produceState<ImageBitmap?>(null, s.bg, s.bgImage) {
         value = if (s.bg != BgMode.IMAGE || s.bgImage.isEmpty()) null else withContext(Dispatchers.IO) {
@@ -268,7 +272,37 @@ private fun Backdrop(s: ThemeSettings, dark: Boolean, themeBg: Color, glow: Pair
                 drawRect(base)
                 when (s.bg) {
                     BgMode.SOLID -> drawRect(accent)
-                    BgMode.GRADIENT -> drawRect(Brush.linearGradient(listOf(accent, base), end = Offset(size.width, size.height)))
+                    BgMode.GRADIENT -> {
+                        val c1 = if (s.gradientThemed) glow.first.copy(alpha = 0.75f) else accent
+                        val c2 = if (s.gradientThemed) glow.second.copy(alpha = 0.45f) else if (s.bgColor2 != 0) Color(s.bgColor2) else base
+                        val cs = listOf(c1, c2)
+                        drawRect(
+                            when (s.bgDir) {
+                                GradientDir.VERTICAL -> Brush.verticalGradient(cs)
+                                GradientDir.HORIZONTAL -> Brush.horizontalGradient(cs)
+                                GradientDir.RADIAL -> Brush.radialGradient(cs, Offset(size.width * 0.2f, size.height * 0.15f), maxOf(size.width, size.height))
+                                GradientDir.DIAGONAL -> Brush.linearGradient(cs, end = Offset(size.width, size.height))
+                            },
+                        )
+                    }
+                    BgMode.WAVE -> {
+                        // A soft wave sweeping from the top centre down the right edge, fading out well above the bottom, plus a faint glow low on the right.
+                        val tint = if (s.waveThemed) glow.first else accent
+                        val tint2 = if (s.waveThemed) glow.second else accent
+                        val w = size.width
+                        val h = size.height * 0.46f
+                        val p = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(0.46f * w, 0f)
+                            cubicTo(0.62f * w, 0f, 0.62f * w, 0.25f * h, 0.72f * w, 0.42f * h)
+                            cubicTo(0.82f * w, 0.58f * h, 0.93f * w, 0.80f * h, w, 0.84f * h)
+                            lineTo(w, h)
+                            lineTo(0f, h)
+                            lineTo(0f, 0f)
+                            close()
+                        }
+                        drawPath(p, Brush.verticalGradient(listOf(tint.copy(alpha = if (dark) 0.30f else 0.22f), tint.copy(alpha = 0f)), 0f, h))
+                        drawRect(Brush.radialGradient(listOf(tint2.copy(alpha = if (dark) 0.16f else 0.12f), Color.Transparent), Offset(size.width * 0.95f, size.height * 0.7f), size.width))
+                    }
                     BgMode.THEME -> {
                         val a = if (dark) 0.28f else 0.22f
                         drawRect(Brush.radialGradient(listOf(glow.first.copy(alpha = a), Color.Transparent), Offset(size.width * 0.1f, size.height * 0.12f), size.width * 0.9f))
@@ -279,7 +313,7 @@ private fun Backdrop(s: ThemeSettings, dark: Boolean, themeBg: Color, glow: Pair
             },
         ) {
             image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            if (s.bg != BgMode.THEME) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.bgDim.coerceIn(0f, 0.9f))))
+            if (custom) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.bgDim.coerceIn(0f, 0.9f))))
         }
         CompositionLocalProvider(LocalGlass provides if (enabled && s.glass) Glass(layer, s.glassBlur, s.glassRefraction, s.glassTint) else null) { content() }
     }

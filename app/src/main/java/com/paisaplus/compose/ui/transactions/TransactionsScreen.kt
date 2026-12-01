@@ -6,6 +6,7 @@ import com.paisaplus.compose.R
 import com.paisaplus.compose.str
 
 import com.paisaplus.compose.ui.components.EmptyState
+import com.paisaplus.compose.ui.components.pressScale
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -85,7 +86,7 @@ fun TransactionsScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingV
     val d by vm.data.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var showDeleted by rememberSaveable { mutableStateOf(false) }
-    var monthKey by rememberSaveable { mutableStateOf(YearMonth.now().toString()) } // "" = all time
+    var monthKey by rememberSaveable { mutableStateOf("") } // "" = all time (the default; a month only when you pick one)
     val month = monthKey.takeIf { it.isNotEmpty() }?.let(YearMonth::parse)
     val zone = remember { ZoneId.systemDefault() }
     val months = remember(d.expenses) { d.expenses.map { YearMonth.from(it.date(zone)) }.distinct().sortedDescending() }
@@ -180,25 +181,25 @@ private fun MonthPicker(month: YearMonth?, months: List<YearMonth>, onChange: (Y
 
 private val monthFmt = java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")
 
-/** [inset]: start/end padding; lists that already pad their content pass less. */
+/** Day label as a rounded card like the rows and tiles (corners follow Settings › corner roundness). [inset]: start/end padding; lists that already pad their content pass less. */
 @Composable
 fun DayHeader(day: LocalDate, list: List<ExpenseEntity>, inset: androidx.compose.ui.unit.Dp = 20.dp) {
     val c = MaterialTheme.colorScheme
-    // Sticky: rows scroll under it, so it needs a real fill (glass when on; surface is transparent then).
-    val glass = LocalGlass.current
-    Row(
-        Modifier.fillMaxWidth()
-            .then(if (glass != null) Modifier.glass(glass, RoundedCornerShape(0.dp), c.surfaceContainer, alpha = 0.8f, lens = 0.dp) else Modifier.background(c.surface))
-            .padding(horizontal = inset, vertical = 8.dp),
+    val today = LocalDate.now()
+    // Sticky: rows scroll under it, so the card carries a real fill (glass when on).
+    com.paisaplus.compose.ui.components.TintCard(
+        Modifier.fillMaxWidth().padding(horizontal = (inset - 4.dp).coerceAtLeast(0.dp), vertical = 4.dp),
+        shape = MaterialTheme.shapes.extraLarge,
     ) {
-        val today = LocalDate.now()
-        Text(
-            when (day) { today -> str(R.string.today); today.minusDays(1) -> str(R.string.yesterday); else -> day.format(dayFmt) },
-            style = MaterialTheme.typography.labelLarge,
-            color = c.primary,
-            modifier = Modifier.weight(1f),
-        )
-        Text(money(list.sumOf { it.signed }), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (day) { today -> str(R.string.today); today.minusDays(1) -> str(R.string.yesterday); else -> day.format(dayFmt) },
+                style = MaterialTheme.typography.labelLarge,
+                color = c.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(money(list.sumOf { it.signed }), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+        }
     }
 }
 
@@ -207,7 +208,8 @@ fun DayHeader(day: LocalDate, list: List<ExpenseEntity>, inset: androidx.compose
 private fun TxRow(e: ExpenseEntity, d: AppData, vm: AppViewModel, onOpen: () -> Unit, modifier: Modifier) {
     // No swipe-to-delete (too easy to trigger by accident); delete via long-press menu, with Undo.
     var menu by remember { mutableStateOf(false) }
-    Box(modifier.combinedClickable(onClick = onOpen, onLongClick = { menu = true })) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(modifier.pressScale(src, 0.985f).combinedClickable(src, androidx.compose.foundation.LocalIndication.current, onClick = onOpen, onLongClick = { menu = true })) {
         TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name)
         DropdownMenu(menu, { menu = false }, Modifier.align(Alignment.CenterEnd)) {
             DropdownMenuItem(

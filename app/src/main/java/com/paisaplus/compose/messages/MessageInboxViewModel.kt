@@ -43,6 +43,10 @@ class MessageInboxViewModel @Inject constructor(
         com.paisaplus.compose.str(if (inbox.confirm(id, account, category, name) > 0) com.paisaplus.compose.R.string.transaction_saved else com.paisaplus.compose.R.string.already_in_transactions)
     }
 
+    fun confirmBill(id: String, account: Long, category: Long, name: String, other: Long) = run {
+        com.paisaplus.compose.str(if (inbox.confirmBill(id, account, category, name, other) > 0) com.paisaplus.compose.R.string.transaction_saved else com.paisaplus.compose.R.string.already_in_transactions)
+    }
+
     init {
         // Opening Review tidies it: payments already saved leave, ones now recognisable are added.
         viewModelScope.launch { runCatching { withContext(Dispatchers.IO) { inbox.sweep() } }.onSuccess { n -> if (n > 0) feedback = com.paisaplus.compose.str(com.paisaplus.compose.R.string.cleared_x_from_review, n) } }

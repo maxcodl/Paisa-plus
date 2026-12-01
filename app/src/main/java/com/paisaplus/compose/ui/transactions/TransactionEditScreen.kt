@@ -2,6 +2,7 @@ package com.paisaplus.compose.ui.transactions
 
 import androidx.compose.foundation.layout.PaddingValues
 import com.paisaplus.compose.ui.components.ChoiceChips
+import androidx.compose.runtime.remember
 import com.paisaplus.compose.ui.display
 import com.paisaplus.compose.ui.label
 import com.paisaplus.compose.data.BankApp
@@ -112,6 +113,11 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
 
     val value = amount.replace(',', '.').toDoubleOrNull()
     val valid = value != null && value > 0 && d.accountById.containsKey(accountId)
+    // What's on screen right now: Save and Make transfer both use it, so an edited bank, amount or time isn't lost.
+    val draft = original?.copy(
+        name = name.trim(), amount = value ?: original.amount, time = time, type = type, accountId = accountId, categoryId = categoryId, note = note.trim().ifEmpty { null },
+        method = method.ifEmpty { null }, upiApp = upiApp.takeIf { method == PaymentMethod.UPI.name || method == PaymentMethod.BANK_APP.name }?.ifEmpty { null },
+    )
     val dt = Instant.ofEpochMilli(time).atZone(zone)
 
     Scaffold(
@@ -164,13 +170,19 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
             })
             OutlinedTextField(note, { note = it }, label = { Text(str(R.string.note_optional)) }, minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
             // Payment method (optional): tap the chosen one again to clear it.
-            Text(str(R.string.paid_with), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ChoiceChips(PaymentMethod.entries.map { it.name }, method, { n -> PaymentMethod.valueOf(n).label }, { method = if (method == it) "" else it; upiApp = "" }, contentPadding = PaddingValues(0.dp))
-            if (method == PaymentMethod.UPI.name) {
-                ChoiceChips(UpiApp.entries.map { it.name }, upiApp, { n -> UpiApp.valueOf(n).display }, { upiApp = if (upiApp == it) "" else it }, contentPadding = PaddingValues(0.dp))
-            }
-            if (method == PaymentMethod.BANK_APP.name) {
-                ChoiceChips(BankApp.entries.map { it.name }, upiApp, { n -> BankApp.valueOf(n).display }, { upiApp = if (upiApp == it) "" else it }, contentPadding = PaddingValues(0.dp))
+            // Only for money going out; income keeps what it has stored (a transfer's other side names its banking app).
+            if (type == TransactionType.EXPENSE) {
+                Text(str(R.string.paid_with), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val methods = PaymentMethod.entries.map { it.name }
+                AppChips(methods, methods, method, d.expenses.map { it.method }, { if (method != it) upiApp = ""; method = it }, str(R.string.custom_type)) { n -> PaymentMethod.entries.firstOrNull { it.name == n }?.label ?: n }
+                if (method == PaymentMethod.UPI.name) {
+                    val prefs by vm.messagePrefs.collectAsStateWithLifecycle()
+                    val apps = com.paisaplus.compose.messages.AutoAdd.upiChipApps(prefs.apps, upiApp.ifEmpty { original?.upiApp })
+                    AppChips(apps.map { it.name }, UpiApp.entries.map { it.name } + BankApp.entries.map { it.name }, upiApp, d.expenses.map { it.upiApp }, { upiApp = it }) { n -> UpiApp.entries.firstOrNull { it.name == n }?.display ?: n }
+                }
+                if (method == PaymentMethod.BANK_APP.name) {
+                    AppChips(BankApp.entries.map { it.name }, UpiApp.entries.map { it.name } + BankApp.entries.map { it.name }, upiApp, d.expenses.map { it.upiApp }, { upiApp = it }) { n -> BankApp.entries.firstOrNull { it.name == n }?.display ?: n }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickDate = true }, Modifier.weight(1f)) {
@@ -194,8 +206,8 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
             }
             SectionTitle(str(R.string.category))
             com.paisaplus.compose.ui.components.CategoryPicker(d.categories, categoryId, { categoryId = it })
-            if (original != null && d.accountById.containsKey(original.accountId) && d.accounts.size > 1) {
-                OutlinedButton(onClick = { convertTo = vm.data.value.accounts.map { it.account.id }.firstOrNull { it != original.accountId && vm.transferLegOf(original, it) != null } ?: -1L; converting = true }, Modifier.fillMaxWidth()) {
+            if (draft != null && d.accountById.containsKey(accountId) && d.accounts.size > 1) {
+                OutlinedButton(onClick = { convertTo = vm.data.value.accounts.map { it.account.id }.firstOrNull { it != draft.accountId && vm.transferLegOf(draft, it) != null } ?: -1L; converting = true }, enabled = valid, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.SwapHoriz, null, Modifier.padding(end = 8.dp)); Text(str(R.string.make_transfer))
                 }
             }
@@ -205,8 +217,8 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
         }
     }
 
-    if (converting && original != null) {
-        val leg = if (convertTo != -1L) vm.transferLegOf(original, convertTo) else null
+    if (converting && draft != null) {
+        val leg = if (convertTo != -1L) vm.transferLegOf(draft, convertTo) else null
         AlertDialog(
             onDismissRequest = { converting = false },
             title = { Text(str(R.string.make_transfer)) },
@@ -214,7 +226,7 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(str(R.string.other_account), style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        d.accounts.map { it.account }.filter { it.id != original.accountId }.forEach { a ->
+                        d.accounts.map { it.account }.filter { it.id != draft.accountId }.forEach { a ->
                             FilterChip(selected = a.id == convertTo, onClick = { convertTo = a.id }, label = { Text(a.name) }, leadingIcon = { Icon(paisaIcon(a.icon, a.cardType.icon), null) })
                         }
                     }
@@ -224,7 +236,7 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
                     )
                 }
             },
-            confirmButton = { TextButton({ vm.makeTransfer(original, convertTo); converting = false; onDone() }, enabled = convertTo != -1L) { Text(str(R.string.make_transfer)) } },
+            confirmButton = { TextButton({ vm.makeTransfer(draft, convertTo); converting = false; onDone() }, enabled = convertTo != -1L) { Text(str(R.string.make_transfer)) } },
             dismissButton = { TextButton({ converting = false }) { Text(str(R.string.cancel)) } },
         )
     }
@@ -270,3 +282,25 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
     }
 }
 
+
+private const val ADD_APP = "\u0000add"
+
+/** App chips plus your own: any name you typed before, and a "+" to type a new one. A custom app is stored as its name. */
+@Composable
+private fun AppChips(builtIn: List<String>, known: List<String>, selected: String, used: List<String?>, onSelect: (String) -> Unit, addLabel: String = str(R.string.custom_app), label: (String) -> String) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    val custom = remember(used) { used.filterNotNull().filter { it !in known }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
+    val extra = (custom + selected).filter { it.isNotEmpty() && it !in builtIn }.distinct()
+    ChoiceChips(builtIn + extra + ADD_APP, selected, { if (it == ADD_APP) "+ " + addLabel else label(it) },
+        { if (it == ADD_APP) adding = true else onSelect(if (selected == it) "" else it) }, contentPadding = PaddingValues(0.dp))
+    if (adding) {
+        var text by rememberSaveable { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text(addLabel) },
+            text = { OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(onClick = { text.trim().takeIf { it.isNotEmpty() }?.let(onSelect); adding = false }) { Text(str(R.string.save)) } },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text(str(R.string.cancel)) } },
+        )
+    }
+}

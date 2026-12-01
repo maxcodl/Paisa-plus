@@ -44,5 +44,8 @@ fun Modifier.glass(g: Glass, shape: Shape, surface: Brush, alpha: Float = 0.5f, 
     )
 }
 
+/** The one glass every card, tile and list row uses, so pages look alike with glass on (hero cards and bars deliberately differ). */
+fun Modifier.cardGlass(g: Glass, shape: Shape, tint: Color) = glass(g, shape, tint, alpha = 0.55f)
+
 fun Modifier.glass(g: Glass, shape: Shape, tint: Color, alpha: Float = 0.5f, blur: Dp = 12.dp, lens: Dp = 16.dp) =
     glass(g, shape, SolidColor(tint.copy(alpha = 1f)), alpha * tint.alpha, blur, lens)

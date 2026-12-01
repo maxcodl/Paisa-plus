@@ -79,7 +79,7 @@ fun PrefRow(
     val fg = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.38f)
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (summary == null) 56.dp else 72.dp)
-            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = role, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressable(enabled = enabled, role = role, to = 0.985f, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

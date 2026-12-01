@@ -45,7 +45,7 @@ import java.time.ZoneId
 
 /** This cycle's estimate, the bank's real statement (which replaces it), and past statements for one card. */
 @Composable
-fun StatementScreen(vm: AppViewModel, accountId: Long, onBack: () -> Unit) {
+fun StatementScreen(vm: AppViewModel, accountId: Long, onBack: () -> Unit, onPay: (cardId: Long, amount: Double) -> Unit) {
     val d by vm.data.collectAsStateWithLifecycle()
     val zone = ZoneId.systemDefault()
     val row = d.accounts.firstOrNull { it.account.id == accountId }
@@ -74,6 +74,11 @@ fun StatementScreen(vm: AppViewModel, accountId: Long, onBack: () -> Unit) {
                             Text(if (bill.actual) str(R.string.statement_total) else str(R.string.next_bill_est_on_x, bill.date.format(dayFmt)))
                             bill.due?.let { Text(str(R.string.payment_due_date) + ": " + it.format(dayFmt)) }
                             if (bill.minDue > 0) Text(str(R.string.minimum_due) + ": " + money(bill.minDue))
+                            if (bill.minPaid) Text(str(R.string.minimum_paid_x_left, money(bill.total)))
+                            if (bill.actual && bill.minDue > 0) OutlinedButton({ onPay(acc.id, bill.minDue) }, Modifier.fillMaxWidth()) { Text(str(R.string.pay_minimum)) }
+                            // Open statements up to this bill's due date; marking them paid drops the bill back to the next estimate and stops its reminders.
+                            val open = if (bill.actual) mine.filter { !it.paid && Instant.ofEpochMilli(it.dueDate).atZone(zone).toLocalDate() <= (bill.due ?: bill.date) } else emptyList()
+                            if (open.isNotEmpty()) Button({ open.forEach { vm.saveStatement(it.copy(paid = true)) } }, Modifier.fillMaxWidth()) { Text(str(R.string.mark_as_paid)) }
                             if (!bill.actual) Text(str(R.string.estimate_breakdown) + ": ${money(bill.charges)} + ${money(bill.emi)}", style = MaterialTheme.typography.bodySmall)
                             if (bill.actual && est != null) {
                                 Text(str(R.string.app_estimate_x, money(est.total)), style = MaterialTheme.typography.bodySmall)
@@ -103,10 +108,11 @@ fun StatementScreen(vm: AppViewModel, accountId: Long, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(money(s.total) + (if (group != null) " · " + (members.firstOrNull { it.id == s.accountId }?.let { it.number.takeLast(4) } ?: "") else ""))
                         Text(
-                            date(s.dueDate) + " · " + (if (s.source == "SMS") str(R.string.from_sms) else str(R.string.entered_by_you)),
+                            date(s.dueDate) + " · " + (if (s.source == "SMS") str(R.string.from_sms) else str(R.string.entered_by_you)) + if (s.paid) " · " + str(R.string.paid) else "",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    TextButton({ vm.saveStatement(s.copy(paid = !s.paid)) }) { Text(str(if (s.paid) R.string.mark_unpaid else R.string.mark_as_paid)) }
                     TextButton({ vm.deleteStatement(s) }) { Text(str(R.string.delete)) }
                 }
             }

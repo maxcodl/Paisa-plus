@@ -79,7 +79,7 @@ fun ProfileScreen(vm: AppViewModel, onBack: () -> Unit, open: (String) -> Unit) 
                 title = { Text(str(R.string.profile)) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.back)) } },
                 scrollBehavior = scroll,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = com.paisaplus.compose.ui.components.topBarScrolledContainer()),
             )
         },
     ) { pad ->

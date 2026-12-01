@@ -40,6 +40,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.Icon
@@ -112,20 +114,13 @@ fun AccountDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onAdd: (
         LazyColumn(contentPadding = PaddingValues(16.dp, pad.calculateTopPadding() + 8.dp, 16.dp, pad.calculateBottomPadding() + 24.dp)) {
             item { AccountHeroCard(row, hidden) }
             item {
-                Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(str(R.string.add_transaction), { onAdd(id) }, Modifier.weight(1f), icon = Icons.Rounded.Add)
-                    if (a.cardType == CardType.CREDIT) OutlinedButton({ onPayBill(id) }, Modifier.heightIn(min = 56.dp)) {
-                        Icon(Icons.Rounded.SwapHoriz, null, Modifier.padding(end = 8.dp)); Text(str(R.string.pay_bill))
-                    }
-                    // Icon only: three labelled buttons don't fit one row without wrapping.
-                    OutlinedButton({ editing = true }, Modifier.heightIn(min = 56.dp)) { Icon(Icons.Rounded.Edit, str(R.string.edit)) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionTile(Icons.Rounded.Add, str(R.string.add), { onAdd(id) }, Modifier.weight(1f), primary = true)
+                    if (a.cardType == CardType.CREDIT) {
+                        ActionTile(Icons.Rounded.SwapHoriz, str(R.string.pay_bill), { onPayBill(id) }, Modifier.weight(1f))
+                        ActionTile(Icons.AutoMirrored.Rounded.ReceiptLong, str(R.string.statement), { onStatement(id) }, Modifier.weight(1f))
+                    } else ActionTile(Icons.Rounded.Edit, str(R.string.edit), { editing = true }, Modifier.weight(1f))
                 }
-            }
-            if (a.cardType == CardType.CREDIT) item {
-                OutlinedButton({ onStatement(id) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ReceiptLong, null, Modifier.padding(end = 8.dp)); Text(str(R.string.statement_and_due))
-                }
-                Spacer(Modifier.height(12.dp))
             }
             item {
                 TintCard(Modifier.fillMaxWidth()) {
@@ -222,12 +217,11 @@ private fun GroupDetail(vm: AppViewModel, d: AppData, g: CardGroup, hidden: Bool
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(str(R.string.add_transaction), { onAdd((card ?: g.members.first()).id) }, Modifier.weight(1f), icon = Icons.Rounded.Add)
-                    OutlinedButton({ onPayBill((card ?: g.members.first()).id) }, Modifier.heightIn(min = 56.dp)) {
-                        Icon(Icons.Rounded.SwapHoriz, null, Modifier.padding(end = 8.dp)); Text(str(R.string.pay_bill))
-                    }
-                    OutlinedButton({ onStatement(g.members.first().id) }, Modifier.heightIn(min = 56.dp)) { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, str(R.string.statement_and_due)) }
+                val target = (card ?: g.members.first()).id
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionTile(Icons.Rounded.Add, str(R.string.add), { onAdd(target) }, Modifier.weight(1f), primary = true)
+                    ActionTile(Icons.Rounded.SwapHoriz, str(R.string.pay_bill), { onPayBill(target) }, Modifier.weight(1f))
+                    ActionTile(Icons.AutoMirrored.Rounded.ReceiptLong, str(R.string.statement), { onStatement(target) }, Modifier.weight(1f))
                 }
             }
             cardEmis(d.loans, setOf(*g.members.map { it.name.lowercase() }.toTypedArray()), onOpenLoan)
@@ -282,26 +276,54 @@ private fun Stat(label: String, v: Double, color: Color, hidden: Boolean, modifi
     }
 }
 
-/** The EMIs booked on these cards (matched by card name): open ones first, each opens its loan page. */
+/** Square-ish tile: icon over a short label. [primary] fills with the accent colour. */
+@Composable
+private fun ActionTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, modifier: Modifier, primary: Boolean = false) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(
+        onClick, modifier.heightIn(min = 76.dp), shape = MaterialTheme.shapes.large,
+        color = if (primary) c.primary else c.surfaceContainerHigh, contentColor = if (primary) c.onPrimary else c.onSurface,
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null)
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The EMIs booked on these cards (matched by card name): open ones as cards with progress, closed ones folded away. Each opens its loan page. */
 private fun androidx.compose.foundation.lazy.LazyListScope.cardEmis(loans: List<LoanEntity>, cards: Set<String>, onOpen: (Long) -> Unit) {
     val emis = loans.filter { it.kind == LoanKind.EMI && it.account.lowercase() in cards }.sortedWith(compareBy({ it.closed }, { it.nextDue }))
     if (emis.isEmpty()) return
     item { SectionTitle(str(R.string.emi)) }
-    items(emis.size) { i ->
-        val l = emis[i]
-        val next = java.time.Instant.ofEpochMilli(l.nextDue).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(dayFmt)
-        androidx.compose.foundation.layout.Row(
-            Modifier.fillMaxWidth().clickable { onOpen(l.id) }.padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(l.label.ifBlank { l.name }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    money(l.emi) + " · " + (if (l.tenure > 0) str(R.string.x_of_x_paid, l.paid, l.tenure) else l.paid.toString()) + if (l.closed) " · " + str(R.string.closed) else " · $next",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    item {
+        var showClosed by rememberSaveable { mutableStateOf(false) }
+        val (closed, open) = emis.partition { it.closed }
+        val shown = open + if (showClosed) closed else emptyList()
+        val rows = shown.size + if (closed.isNotEmpty()) 1 else 0
+        val c = MaterialTheme.colorScheme
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            shown.forEachIndexed { i, l ->
+                val next = java.time.Instant.ofEpochMilli(l.nextDue).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(dayFmt)
+                Column(Modifier.segmented(i, rows).clickable { onOpen(l.id) }.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(l.label.ifBlank { l.name }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (l.closed) c.onSurfaceVariant else c.onSurface)
+                        if (!l.closed) Text(money(l.remaining), style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text(
+                        money(l.emi) + " · " + (if (l.tenure > 0) str(R.string.x_of_x_paid, l.paid, l.tenure) else l.paid.toString()) + if (l.closed) "" else " · $next",
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                    )
+                    if (!l.closed && l.tenure > 0) WavyProgress(l.paid.toFloat() / l.tenure, Modifier.padding(top = 10.dp))
+                }
             }
-            if (!l.closed) Text(money(l.remaining), style = MaterialTheme.typography.titleSmall)
+            if (closed.isNotEmpty()) Row(
+                Modifier.segmented(rows - 1, rows).clickable { showClosed = !showClosed }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(str(R.string.closed) + " · ${closed.size}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+                Icon(if (showClosed) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = c.onSurfaceVariant)
+            }
         }
     }
 }

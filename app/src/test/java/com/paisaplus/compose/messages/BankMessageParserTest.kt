@@ -19,6 +19,21 @@ class BankMessageParserTest {
         assertEquals("4920", p.accountSuffix)
         assertEquals("Amazon Pay", p.merchant)
     }
+    @Test fun payeeNamedByPhoneNumber() {
+        val p = parsed("ICICI Bank Acct XX002 debited for Rs 6000.00 on 02-Nov-26; 8606590308 supe credited. UPI:630684910021. Call 18002662 for dispute. SMS BLOCK 002 to 9215676766.")
+        assertEquals(TransactionType.EXPENSE, p.type)
+        assertEquals(600000L, p.amountPaise)
+    }
+    @Test fun iciciCardUpiPayeeIsNotDisputeFooter() {
+        val p = parsed("ICICI Bank Credit Card XX4006 debited for INR 647.00 on 05-Nov-26 for UPI-630952039936-ZEPTONOW. To dispute call 18001080/SMS BLOCK 4006 to 9215676766")
+        assertEquals(64700L, p.amountPaise)
+        assertEquals("4006", p.accountSuffix)
+        assertEquals("630952039936", p.reference)
+        assertEquals("ZEPTONOW", p.merchant)
+    }
+    @Test fun disputeFooterIsNeverThePayee() {
+        assertNull(parsed("ICICI Bank Credit Card XX4006 debited for INR 647.00 on 05-Nov-26. To dispute call 18001080/SMS BLOCK 4006 to 9215676766").merchant)
+    }
     @Test fun creditAndReference() {
         val p = parsed("INR 25,000.50 credited to account XX1234 from Demo Employer. UPI Ref 928374610123.")
         assertEquals(2500050L, p.amountPaise)
@@ -96,6 +111,9 @@ class BankMessageParserTest {
         val c = a.replace("928374610123", "928374610124")
         assertNotEquals(messageFingerprint(a, parsed(a), 1000), messageFingerprint(b, parsed(b), 1000))
         assertNotEquals(messageFingerprint(a, parsed(a), 1000), messageFingerprint(c, parsed(c), 1000))
+        // The same words hours later (a second payment of the same amount) are a new alert.
+        val d = "Payment of Rs 2,616.64 is received towards your credit card number ending with 0324 on 02/11/2026 -Federal Bank"
+        assertNotEquals(messageFingerprint(d, parsed(d), 1_000), messageFingerprint(d, parsed(d), 4 * 3_600_000L))
     }
     @Test fun malformedAndOversizedInputDoesNotCrash() {
         listOf("", "💰".repeat(9000), "Rs 999999999999999999999999999 debited from account XX1234.", "<html>hello</html>").forEach(::ignored)

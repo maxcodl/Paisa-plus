@@ -52,9 +52,9 @@ import com.paisaplus.compose.ui.paisaIcon
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TransferScreen(vm: AppViewModel, initialTo: Long, onDone: () -> Unit) {
+fun TransferScreen(vm: AppViewModel, initialTo: Long, initialAmount: String = "", onDone: () -> Unit) {
     val d by vm.data.collectAsStateWithLifecycle()
-    var amount by rememberSaveable { mutableStateOf("") }
+    var amount by rememberSaveable { mutableStateOf(initialAmount) }
     var fromId by rememberSaveable { mutableLongStateOf(-1L) }
     var toId by rememberSaveable { mutableLongStateOf(-1L) }
     var app by rememberSaveable { mutableStateOf("") } // "" = not set

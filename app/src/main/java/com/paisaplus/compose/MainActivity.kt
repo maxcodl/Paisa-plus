@@ -371,6 +371,8 @@ private fun MainNav(vm: AppViewModel, addRequested: Boolean, onAddHandled: () ->
                 nav.navigate(destination) { launchSingleTop = true }
             }
         }
+        val ease = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+        fun bothTabs(a: String?, b: String?) = a != Tab.HOME.route && b != Tab.HOME.route && tabs.any { it.route == a } && tabs.any { it.route == b } // Home's tiles open pages, so they slide
         // Tabs in the bar get no back arrow.
         fun up(t: Tab) = if (t in tabs) null else back
         androidx.compose.runtime.CompositionLocalProvider(com.paisaplus.compose.ui.components.LocalTopBarBehavior provides topBar) {
@@ -378,35 +380,31 @@ private fun MainNav(vm: AppViewModel, addRequested: Boolean, onAddHandled: () ->
             nav, startDestination = Tab.HOME.route,
             modifier = (if (isSettingsDestination(route)) Modifier else Modifier.nestedScroll(topBar.nestedScrollConnection))
                 .then(if (bg != null) Modifier.layerBackdrop(screens) else Modifier),
+            // Tab to tab: fade-through with a small scale. Anything deeper: a short slide with the old page easing back and fading.
             enterTransition = {
-                if (isSettingsDestination(initialState.destination.route) || isSettingsDestination(targetState.destination.route)) {
-                    slideIntoContainer(androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Start, androidx.compose.animation.core.tween(260))
-                } else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220))
+                if (bothTabs(initialState.destination.route, targetState.destination.route))
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, 90, ease)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220, 90, ease), 0.94f)
+                else androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(340, easing = ease)) { it / 5 } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, easing = ease))
             },
             exitTransition = {
-                if (isSettingsDestination(initialState.destination.route) || isSettingsDestination(targetState.destination.route)) {
-                    slideOutOfContainer(androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Start, androidx.compose.animation.core.tween(260), targetOffset = { it / 4 }) +
-                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))
-                } else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220))
+                if (bothTabs(initialState.destination.route, targetState.destination.route)) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90))
+                else androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(340, easing = ease)) { -it / 8 } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220, easing = ease))
             },
             popEnterTransition = {
-                if (isSettingsDestination(initialState.destination.route) || isSettingsDestination(targetState.destination.route)) {
-                    slideIntoContainer(androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.End, androidx.compose.animation.core.tween(260), initialOffset = { it / 4 }) +
-                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))
-                } else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220))
+                if (bothTabs(initialState.destination.route, targetState.destination.route))
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, 90, ease)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220, 90, ease), 0.94f)
+                else androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(340, easing = ease)) { -it / 8 } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, easing = ease))
             },
             popExitTransition = {
-                if (isSettingsDestination(initialState.destination.route) || isSettingsDestination(targetState.destination.route)) {
-                    slideOutOfContainer(androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.End, androidx.compose.animation.core.tween(260))
-                } else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220))
+                if (bothTabs(initialState.destination.route, targetState.destination.route)) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90))
+                else androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(340, easing = ease)) { it / 5 } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220, easing = ease))
             },
-            // Predictive Back has separate defaults (including a 70% scale-out).
-            // Keep pages at their original size while the gesture seeks this slide.
+            // Predictive Back has separate defaults (including a 70% scale-out); keep pages at full size while the gesture seeks the slide.
             predictivePopEnterTransition = { _ ->
-                slideIntoContainer(androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.End, androidx.compose.animation.core.tween(260), initialOffset = { it / 4 })
+                androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(340, easing = ease)) { -it / 8 }
             },
             predictivePopExitTransition = { _ ->
-                slideOutOfContainer(androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.End, androidx.compose.animation.core.tween(260))
+                androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(340, easing = ease)) { it }
             },
         ) {
             composable(Tab.HOME.route) { HomeScreen(vm, nav, pad) }
@@ -416,7 +414,7 @@ private fun MainNav(vm: AppViewModel, addRequested: Boolean, onAddHandled: () ->
                 AccountDetailScreen(vm, id, back, onAdd = { nav.editTransaction(account = it) }, onPayBill = { nav.navigate("transfer?to=$it") }, onStatement = { nav.navigate("statement/$it") }, onOpenLoan = { nav.navigate("loan/$it") }, onOpenTx = { tx -> vm.data.value.expenses.firstOrNull { it.id == tx }?.let(nav::openPayee) })
             }
             composable("statement/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
-                com.paisaplus.compose.ui.accounts.StatementScreen(vm, e.arguments!!.getLong("id"), back)
+                com.paisaplus.compose.ui.accounts.StatementScreen(vm, e.arguments!!.getLong("id"), back, onPay = { card, amount -> nav.navigate("transfer?to=$card&amount=${amount.toBigDecimal().stripTrailingZeros().toPlainString()}") })
             }
             composable(Routes.PROFILE){ ProfileScreen(vm, back) { nav.go(it) } }
             composable(Tab.REPORTS.route) { ReportsScreen(vm, up(Tab.REPORTS), pad) }
@@ -448,8 +446,8 @@ private fun MainNav(vm: AppViewModel, addRequested: Boolean, onAddHandled: () ->
                     ?: com.paisaplus.compose.ui.settings.SettingsPage.MONEY
                 com.paisaplus.compose.ui.settings.SettingsPageScreen(vm, page, back, openSettings)
             }
-            composable("transfer?to={to}", arguments = listOf(navArgument("to") { type = NavType.LongType; defaultValue = 0L })) { e ->
-                com.paisaplus.compose.ui.transactions.TransferScreen(vm, initialTo = e.arguments!!.getLong("to"), onDone = { nav.popBackStack() })
+            composable("transfer?to={to}&amount={amount}", arguments = listOf(navArgument("to") { type = NavType.LongType; defaultValue = 0L }, navArgument("amount") { type = NavType.StringType; defaultValue = "" })) { e ->
+                com.paisaplus.compose.ui.transactions.TransferScreen(vm, initialTo = e.arguments!!.getLong("to"), initialAmount = e.arguments!!.getString("amount").orEmpty(), onDone = { nav.popBackStack() })
             }
             composable(
                 "tx/{id}?type={type}&account={account}",

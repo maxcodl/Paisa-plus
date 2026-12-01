@@ -1,0 +1,10 @@
+# Hand-written: pre-compile Compose, navigation and the app's own UI so first opens skip the interpreter.
+HSPLandroidx/compose/**;->**(**)**
+HSPLandroidx/navigation/**;->**(**)**
+HSPLandroidx/lifecycle/**;->**(**)**
+HSPLandroidx/room/**;->**(**)**
+HSPLcom/paisaplus/compose/ui/**;->**(**)**
+HSPLcom/paisaplus/compose/data/**;->**(**)**
+Landroidx/compose/**;
+Landroidx/navigation/**;
+Lcom/paisaplus/compose/**;

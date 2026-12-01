@@ -59,6 +59,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
@@ -84,6 +85,7 @@ import com.paisaplus.compose.Routes
 import com.paisaplus.compose.Tab
 import com.paisaplus.compose.TabConfig
 import com.paisaplus.compose.data.BgMode
+import com.paisaplus.compose.data.GradientDir
 import com.paisaplus.compose.data.Money
 import com.paisaplus.compose.data.ThemeMode
 import com.paisaplus.compose.data.WidgetStyle
@@ -162,7 +164,7 @@ private fun SettingsScaffold(title: String, onBack: () -> Unit, largeTitle: Bool
                 title = { Text(title) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.back)) } },
                 scrollBehavior = scroll,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = com.paisaplus.compose.ui.components.topBarScrolledContainer()),
             ) else TopAppBar(
                 title = { Text(title) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.back)) } },
@@ -246,6 +248,10 @@ fun SettingsPageScreen(vm: AppViewModel, page: SettingsPage, onBack: () -> Unit,
     val backupDir by vm.backupDir.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
     val backupFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(vm::setBackupDir) }
+    val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { it?.let(vm::exportCsv) }
+    val exportLoans = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { it?.let(vm::exportLoans) }
+    val importLoans = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importLoans) }
+    val exportDb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { it?.let(vm::exportDatabase) }
     val image = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -365,16 +371,30 @@ fun SettingsPageScreen(vm: AppViewModel, page: SettingsPage, onBack: () -> Unit,
                     ListGroup {
                         item {
                             PrefBlock(Icons.Rounded.Image, 4, str(R.string.background)) {
-                                SegmentedTabs(BgMode.entries, t.bg, { str(when (it) { BgMode.THEME -> R.string.theme; BgMode.SOLID -> R.string.solid; BgMode.GRADIENT -> R.string.gradient; BgMode.IMAGE -> R.string.image }) }, { m ->
+                                SegmentedTabs(BgMode.entries, t.bg, { str(when (it) { BgMode.THEME -> R.string.theme; BgMode.WAVE -> R.string.wave; BgMode.SOLID -> R.string.solid; BgMode.GRADIENT -> R.string.gradient; BgMode.IMAGE -> R.string.image }) }, { m ->
                                     if (m == BgMode.IMAGE && t.bgImage.isEmpty()) image.launch(arrayOf("image/*")) else vm.setTheme(t.copy(bg = m))
                                 })
-                                if (t.bg == BgMode.SOLID || t.bg == BgMode.GRADIENT) Column(Modifier.padding(top = 12.dp)) {
+                                if (t.bg == BgMode.WAVE) Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    SettingToggle(str(R.string.use_theme_colour), t.waveThemed) { vm.setTheme(t.copy(waveThemed = it)) }
+                                    if (!t.waveThemed) Swatches(bgColors, t.bgColor) { vm.setTheme(t.copy(bgColor = it)) }
+                                }
+                                if (t.bg == BgMode.SOLID) Column(Modifier.padding(top = 12.dp)) {
                                     Swatches(bgColors, t.bgColor) { vm.setTheme(t.copy(bgColor = it)) }
+                                }
+                                if (t.bg == BgMode.GRADIENT) Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    SettingToggle(str(R.string.use_theme_colour), t.gradientThemed) { vm.setTheme(t.copy(gradientThemed = it)) }
+                                    if (!t.gradientThemed) {
+                                        Text(str(R.string.first_colour), style = MaterialTheme.typography.labelLarge)
+                                        Swatches(bgColors, t.bgColor) { vm.setTheme(t.copy(bgColor = it)) }
+                                        Text(str(R.string.second_colour), style = MaterialTheme.typography.labelLarge)
+                                        Swatches(listOf(0) + bgColors, t.bgColor2) { vm.setTheme(t.copy(bgColor2 = it)) }
+                                    }
+                                    SegmentedTabs(GradientDir.entries, t.bgDir, { str(when (it) { GradientDir.DIAGONAL -> R.string.diagonal; GradientDir.VERTICAL -> R.string.vertical; GradientDir.HORIZONTAL -> R.string.horizontal; GradientDir.RADIAL -> R.string.radial }) }, { vm.setTheme(t.copy(bgDir = it)) })
                                 }
                                 if (t.bg == BgMode.IMAGE) OutlinedButton({ image.launch(arrayOf("image/*")) }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) { Text(str(R.string.choose_image)) }
                             }
                         }
-                        if (t.bg != BgMode.THEME) item {
+                        if (t.bg != BgMode.THEME && t.bg != BgMode.WAVE) item {
                             PrefBlock(Icons.Rounded.Brightness6, 2, str(R.string.dim), "${(t.bgDim * 100).toInt()}%") {
                                 SettingSlider(t.bgDim, 0f..0.9f, 0, str(R.string.background_dim)) { vm.setTheme(t.copy(bgDim = it)) }
                             }
@@ -507,6 +527,11 @@ fun SettingsPageScreen(vm: AppViewModel, page: SettingsPage, onBack: () -> Unit,
                         if (backupDir != null) item { PrefRow(Icons.Rounded.Backup, 3, str(R.string.back_up_now), onClick = vm::backupNow) }
                         item { LinkRow(Icons.Rounded.Backup, 0, str(R.string.backup_restore), str(R.string.export_restore_daily_auto_backup)) { open(Routes.BACKUP) } }
                         item { LinkRow(Icons.Rounded.UploadFile, 2, str(R.string.import_bank_statement), "CSV") { open(Routes.IMPORT_CSV) } }
+                        item { PrefRow(Icons.Rounded.FileDownload, 5, str(R.string.export_loans_csv), str(R.string.export_loans_csv_summary), onClick = { exportLoans.launch("paisa-loans-${java.time.LocalDate.now()}.csv") }) }
+                        item { PrefRow(Icons.Rounded.UploadFile, 5, str(R.string.import_loans_csv), str(R.string.import_loans_csv_summary), onClick = { importLoans.launch(arrayOf("text/*", "application/csv", "*/*")) }) }
+                        item { PrefRow(Icons.Rounded.FileDownload, 5, str(R.string.export_csv), str(R.string.export_csv_summary), onClick = { exportCsv.launch("paisa-transactions-${java.time.LocalDate.now()}.csv") }) }
+                        item { SwitchRow(Icons.Rounded.BugReport, 1, str(R.string.debug_info), str(R.string.debug_info_summary), debugInfo) { vm.setDebugInfo(it) } }
+                        if (debugInfo) item { PrefRow(Icons.Rounded.Storage, 4, str(R.string.export_database), onClick = { exportDb.launch("paisa.db") }) }
                     }
 
                 }
@@ -582,6 +607,15 @@ private fun SettingSlider(value: Float, range: ClosedFloatingPointRange<Float>, 
         modifier = Modifier.semantics { contentDescription = label },
         onValueChangeFinished = { onCommit(state.value) },
     )
+}
+
+/** Label with a switch, for options inside a settings block. */
+@Composable
+private fun SettingToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked, onChange)
+    }
 }
 
 @Composable

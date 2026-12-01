@@ -37,6 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paisaplus.compose.R
 import com.paisaplus.compose.data.AccountEntity
+import com.paisaplus.compose.data.CardType
 import com.paisaplus.compose.data.CategoryEntity
 import com.paisaplus.compose.data.ExpenseEntity
 import com.paisaplus.compose.data.Money
@@ -82,7 +84,7 @@ private val whenFmt = DateTimeFormatter.ofPattern("d MMM, h:mm a")
  * fallback) or, for UPI, which app. Cleared by editing it or by "Looks right".
  */
 fun needsTagging(e: ExpenseEntity, fallbackCategories: Set<Long>) =
-    e.note?.startsWith(AUTO) == true && (e.categoryId in fallbackCategories || (e.method == "UPI" && e.upiApp == null))
+    e.note?.startsWith(AUTO) == true && (e.categoryId in fallbackCategories || (e.type == TransactionType.EXPENSE && e.method == "UPI" && e.upiApp == null))
 
 /** The categories auto-add falls back to when it can't tell what a payment was for. */
 fun fallbackCategoryIds(categories: List<CategoryEntity>) =
@@ -136,7 +138,7 @@ fun PaymentsInboxScreen(app: AppViewModel, onBack: () -> Unit, onOpenTx: (Long) 
                                 Text(
                                     listOfNotNull(
                                         str(R.string.category).takeIf { e.categoryId in fallback },
-                                        str(R.string.upi_app).takeIf { e.method == "UPI" && e.upiApp == null },
+                                        str(R.string.upi_app).takeIf { e.type == TransactionType.EXPENSE && e.method == "UPI" && e.upiApp == null },
                                     ).joinToString(" · ", prefix = str(R.string.missing) + ": "),
                                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -187,7 +189,19 @@ private fun <T> PickChip(label: String, options: List<T>, name: (T) -> String, o
 private fun ReviewCard(row: MessageInboxEntity, accounts: List<AccountEntity>, categories: List<CategoryEntity>, history: List<ExpenseEntity>, vm: MessageInboxViewModel) {
     val guessAccount = remember(row.fingerprint, accounts) { AutoAdd.account(accounts, row.accountSuffix, row.body)?.id ?: 0L }
     val merchant = remember(row.fingerprint) { (com.paisaplus.compose.messages.BankMessageParser.parse(row.body) as? com.paisaplus.compose.messages.MessageParseResult.Candidate)?.transaction?.merchant ?: row.merchant }
-    var name by rememberSaveable(row.fingerprint) { mutableStateOf(AutoAdd.complete(AutoAdd.payee(merchant, row.body), history.map { it.name }.toSet()) ?: merchant.orEmpty()) }
+    // A card repayment is two alerts: this one and the other side, a bank (card credit) or a card (bank debit), paired on Save.
+    val pair = remember(row.fingerprint, accounts, history) {
+        val acc = accounts.firstOrNull { it.id == guessAccount }
+        val cardAlert = row.type == TransactionType.INCOME && acc?.cardType == CardType.CREDIT
+        val others = accounts.filter { it.cardType == if (cardAlert) CardType.BANK else CardType.CREDIT }
+        val near = history.filter { it.type != row.type && kotlin.math.abs(it.amount - row.amountPaise / 100.0) < 0.005 && kotlin.math.abs(it.time - row.receivedAt) <= 2 * 86_400_000L && others.any { o -> o.id == it.accountId } }
+        val bankDebit = row.type == TransactionType.EXPENSE && acc?.cardType == CardType.BANK && (AutoAdd.cardBill(merchant, row.body) || near.isNotEmpty())
+        if (cardAlert || bankDebit) Triple(cardAlert, others, near.firstOrNull()?.accountId ?: others.singleOrNull()?.id ?: 0L) else null
+    }
+    var otherId by rememberSaveable(row.fingerprint) { mutableStateOf(pair?.third ?: 0L) }
+    var name by rememberSaveable(row.fingerprint) { mutableStateOf(if (pair != null) accounts.firstOrNull { it.id == pair.third }?.name.orEmpty() else AutoAdd.complete(AutoAdd.payee(merchant, row.body), history.map { it.name }.toSet()) ?: merchant.orEmpty()) }
+    // A repayment is named after the account on the other side.
+    LaunchedEffect(otherId) { if (pair != null) accounts.firstOrNull { it.id == otherId }?.let { name = it.name } }
     val guessCategory = remember(row.fingerprint, categories) { AutoAdd.category(name, row.body, categories, history)?.id ?: 0L }
     var accountId by rememberSaveable(row.fingerprint, guessAccount) { mutableStateOf(guessAccount) }
     var categoryId by rememberSaveable(row.fingerprint, guessCategory) { mutableStateOf(guessCategory) }
@@ -212,11 +226,15 @@ private fun ReviewCard(row: MessageInboxEntity, accounts: List<AccountEntity>, c
                 PickChip(accounts.firstOrNull { it.id == accountId }?.name ?: str(R.string.message_choose_account), accounts, { it.name }, { accountId = it.id }, Modifier.weight(1f, fill = false))
                 PickChip(categories.firstOrNull { it.id == categoryId }?.name ?: str(R.string.message_choose_category), categories, { it.name }, { categoryId = it.id }, Modifier.weight(1f, fill = false))
             }
+            if (pair != null) PickChip(
+                pair.second.firstOrNull { it.id == otherId }?.name ?: str(if (pair.first) R.string.message_paid_from else R.string.message_paid_to_card),
+                pair.second, { it.name }, { otherId = it.id },
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ vm.dismiss(row.fingerprint) }, enabled = !vm.busy) { Text(str(R.string.message_dismiss)) }
                 Spacer(Modifier.width(8.dp))
                 Button(
-                    { vm.confirm(row.fingerprint, accountId, categoryId, name) },
+                    { if (pair != null && otherId != 0L) vm.confirmBill(row.fingerprint, accountId, categoryId, name, otherId) else vm.confirm(row.fingerprint, accountId, categoryId, name) },
                     enabled = !vm.busy && name.isNotBlank() && accounts.any { it.id == accountId } && categories.any { it.id == categoryId },
                 ) { Text(str(R.string.message_save)) }
             }

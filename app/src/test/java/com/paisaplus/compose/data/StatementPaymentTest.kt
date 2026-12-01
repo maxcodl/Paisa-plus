@@ -31,4 +31,36 @@ class StatementPaymentTest {
         val half = listOf(pay(2, 5_000.0, LocalDate.of(2026, 11, 1)))
         assertEquals(10_393.60, nextBill(a, half, emptyList(), today, zone, st, listOf(a, c))!!.total, 0.001)
     }
+
+    private fun buy(acc: Long, amt: Double, d: LocalDate) =
+        ExpenseEntity(name = "x", amount = amt, time = at(d), type = TransactionType.EXPENSE, accountId = acc, categoryId = 1)
+    private fun emi(charged: Boolean, nextDue: LocalDate) =
+        LoanEntity(1, "L", LoanKind.EMI, "C1", 2_179.77, 3, 0, 6_327.23, at(nextDue), true, 1, charged = charged)
+
+    @Test fun purchaseOnCardIsBilledAsInstallmentsNotAsPurchase() {
+        val a = card(1, null).copy(statementDay = null, dueDay = null)
+        val buds = buy(1, 6_327.23, LocalDate.of(2026, 11, 1)); val tea = buy(1, 100.0, LocalDate.of(2026, 11, 2))
+        // purchase month: first installment not due yet, so the cycle bills only the other usage
+        assertEquals(100.0, nextBill(a, listOf(buds, tea), listOf(emi(true, LocalDate.of(2026, 12, 1))), today, zone)!!.total, 0.001)
+        // a month later the installment is due and counted though nothing was posted for it
+        val dec = LocalDate.of(2026, 12, 5)
+        assertEquals(2_179.77, nextBill(a, listOf(buds), listOf(emi(true, LocalDate.of(2026, 12, 1))), dec, zone)!!.emi, 0.001)
+    }
+
+    @Test fun usageCountsUnbilledPrincipalOnly() {
+        val a = card(1, null).copy(creditLimit = 50_000.0, amount = -40_000.0)
+        assertEquals(6_327.23, creditUsage(a, listOf(a), listOf(emi(false, LocalDate.of(2026, 12, 1)).copy(principal = 6_327.23)))!!.emi, 0.001)
+    }
+
+    @Test fun enteredStatementBeatsAnSmsOne() {
+        val a = card(1, null)
+        val sms = stmt(1, 9_999.0, 0.0).copy(source = "SMS", statementDate = at(LocalDate.of(2026, 10, 25)))
+        assertEquals(15_393.60, nextBill(a, emptyList(), emptyList(), today, zone, listOf(sms, stmt(1, 15_393.60, 770.0)), listOf(a))!!.total, 0.001)
+    }
+
+    @Test fun refundDoesNotPayTheBill() {
+        val a = card(1, null)
+        val refund = pay(1, 500.0, LocalDate.of(2026, 10, 30)).copy(name = "Amazon Refund")
+        assertEquals(15_393.60, nextBill(a, listOf(refund), emptyList(), today, zone, listOf(stmt(1, 15_393.60, 770.0)), listOf(a))!!.total, 0.001)
+    }
 }

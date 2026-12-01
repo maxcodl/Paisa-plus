@@ -29,7 +29,9 @@ import javax.inject.Singleton
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-enum class BgMode { THEME, SOLID, GRADIENT, IMAGE }
+enum class BgMode { THEME, WAVE, SOLID, GRADIENT, IMAGE }
+
+enum class GradientDir { DIAGONAL, VERTICAL, HORIZONTAL, RADIAL }
 
 data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.SYSTEM,
@@ -41,8 +43,14 @@ data class ThemeSettings(
     val corners: Float = 1f,
     val navLabels: Boolean = true,
     val haptics: Boolean = true,
-    val bg: BgMode = BgMode.THEME,
+    val bg: BgMode = BgMode.WAVE,
     val bgColor: Int = 0xFF95492B.toInt(),
+    /** Gradient: second colour (0 = the base background), direction, and whether both colours come from the theme (Monet). */
+    val bgColor2: Int = 0,
+    val bgDir: GradientDir = GradientDir.DIAGONAL,
+    val gradientThemed: Boolean = false,
+    /** Wave: tinted from the theme (Monet) colour, or from [bgColor]. */
+    val waveThemed: Boolean = true,
     /** content:// uri with a persisted read grant; device-local. */
     val bgImage: String = "",
     /** 0..0.9 black scrim over SOLID/GRADIENT/IMAGE backgrounds. */
@@ -113,6 +121,10 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
     private val hapticsKey = booleanPreferencesKey("key_haptics")
     private val bgKey = stringPreferencesKey("key_background")
     private val bgColorKey = intPreferencesKey("key_background_color")
+    private val bgColor2Key = intPreferencesKey("key_background_color2")
+    private val bgDirKey = stringPreferencesKey("key_background_dir")
+    private val gradientThemedKey = booleanPreferencesKey("key_gradient_themed")
+    private val waveThemedKey = booleanPreferencesKey("key_wave_themed")
     private val bgImageKey = stringPreferencesKey("key_background_image")
     private val bgDimKey = floatPreferencesKey("key_background_dim")
     private val wavyKey = booleanPreferencesKey("key_wavy")
@@ -155,6 +167,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
     private val updPromptedAtKey = longPreferencesKey("key_update_prompted_at")
 
     private val userNameKey = stringPreferencesKey("key_user_name")
+    private val welcomeKey = stringPreferencesKey("key_welcome_messages")
     private val currencyKey = stringPreferencesKey("key_currency")
     private val onboardedKey = booleanPreferencesKey("key_onboarded")
 
@@ -176,6 +189,10 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
     val userImage = ctx.store.data.map { it[userImageKey].orEmpty() }
     suspend fun setUserImage(path: String) = ctx.store.edit { it[userImageKey] = path }
     suspend fun setUserName(v: String) = ctx.store.edit { it[userNameKey] = v }
+
+    /** Your own lines for Home, one per line; one is shown at random under the greeting. */
+    val welcomeMessages = ctx.store.data.map { it[welcomeKey].orEmpty() }
+    suspend fun setWelcomeMessages(v: String) = ctx.store.edit { it[welcomeKey] = v }
 
     val money = ctx.store.data.map { MoneyFormat(it[currencyKey]?.ifEmpty { null } ?: "INR", it[localeKey]?.ifEmpty { null } ?: "en-IN") }
     suspend fun setMoney(m: MoneyFormat) = ctx.store.edit { it[currencyKey] = m.currency; it[localeKey] = m.locale }
@@ -313,8 +330,12 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
             corners = p[cornersKey] ?: 1f,
             navLabels = p[navLabelsKey] ?: true,
             haptics = p[hapticsKey] ?: true,
-            bg = p[bgKey]?.let { runCatching { BgMode.valueOf(it) }.getOrNull() } ?: BgMode.THEME,
+            bg = p[bgKey]?.let { runCatching { BgMode.valueOf(it) }.getOrNull() } ?: BgMode.WAVE,
             bgColor = p[bgColorKey] ?: 0xFF95492B.toInt(),
+            bgColor2 = p[bgColor2Key] ?: 0,
+            bgDir = p[bgDirKey]?.let { runCatching { GradientDir.valueOf(it) }.getOrNull() } ?: GradientDir.DIAGONAL,
+            gradientThemed = p[gradientThemedKey] ?: false,
+            waveThemed = p[waveThemedKey] ?: true,
             bgImage = p[bgImageKey].orEmpty(),
             bgDim = p[bgDimKey] ?: 0.4f,
             wavy = p[wavyKey] ?: true,
@@ -341,6 +362,10 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
         it[hapticsKey] = t.haptics
         it[bgKey] = t.bg.name
         it[bgColorKey] = t.bgColor
+        it[bgColor2Key] = t.bgColor2
+        it[bgDirKey] = t.bgDir.name
+        it[gradientThemedKey] = t.gradientThemed
+        it[waveThemedKey] = t.waveThemed
         it[bgImageKey] = t.bgImage
         it[bgDimKey] = t.bgDim
         it[wavyKey] = t.wavy

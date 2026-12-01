@@ -127,6 +127,7 @@ dependencies {
     implementation("androidx.hilt:hilt-work:1.4.0")
     ksp("androidx.hilt:hilt-compiler:1.4.0")
     implementation("androidx.work:work-runtime-ktx:2.11.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")

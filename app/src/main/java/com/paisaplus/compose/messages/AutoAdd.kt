@@ -48,8 +48,16 @@ object AutoAdd {
     private val tap = rx("""\b(contactless|tap(ped)?\s*(and|&|to)?\s*pay|nfc)\b""")
     private val salary = rx("""\bsalary\b""")
     private val recharge = rx("""\b(recharge|jio|airtel|vodafone|bsnl|vi prepaid)\b""")
-    /** Axio's Amazon Pay Later alert: no account digits, reference or shop, only the amount. */
-    val payLater = rx("""thank you for availing pay ?later credit of\s*(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+    /** Axio's Amazon Pay Later alert (also the EMI wording, whose amount includes interest): no account digits, reference or shop, only the amount. */
+    val payLater = rx("""thank(?:s| you) for availing\s+(?=.{0,40}pay ?later)(?:pay ?later credit of\s*)?(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+    /** The EMI wording ("availing Rs6539.31 Pay Later credit"): the whole EMI total, not a new purchase, so it is never added unattended. */
+    val payLaterEmi = rx("""availing\s+(?:rs\.?|inr|₹)\s*[0-9][0-9,.]*\s*pay ?later""")
+
+    /** A Pay Later EMI in Loans already totals this amount (within ₹1): the alert is that EMI, already tracked. */
+    fun payLaterEmiTracked(loans: List<com.paisaplus.compose.data.LoanEntity>, amountPaise: Long) = loans.any {
+        it.kind == com.paisaplus.compose.data.LoanKind.EMI && Regex("pay ?later", RegexOption.IGNORE_CASE).containsMatchIn(it.account) &&
+            kotlin.math.abs(Math.round(it.emi * it.tenure * 100) - amountPaise) <= 100
+    }
     /** A bill payment reaching a credit card: a transfer between your own accounts, not income. */
     private val cardPayment = rx("""\bpayment\b.*\bcredit card\b.*\b(received|processed|credited)\b|\b(received|credited)\b.*\bpayment\b.*\bcredit card\b|\bpayment\b.*\b(received|credited)\b.*\bcredit card\b""")
     private val transferWords = rx("""\b(neft|rtgs|imps)\b|\bself\b|\bown account\b""")
@@ -122,6 +130,15 @@ object AutoAdd {
         "br.com.intermedium" to UpiApp.INTER,
     )
 
+    /**
+     * "Paid with" UPI choices: apps ticked in Settings › Sources (by package), the one already [saved] on the transaction, and Other.
+     * Amazon is only here: its notices are store notices, so it stays out of [appPackages].
+     */
+    fun upiChipApps(selected: Set<String>, saved: String? = null): List<UpiApp> {
+        val ticked = (appPackages + ("in.amazon.mShop.android.shopping" to UpiApp.AMAZON)).filterKeys { it in selected }.values
+        return UpiApp.entries.filter { it in ticked || it.name == saved || it == UpiApp.OTHER }
+    }
+
     /** Banking apps whose notifications are bank alerts: iMobile (ICICI), FedMobile, SBI Card, Axis Mobile. */
     val bankAppPackages = setOf("com.csam.icici.bank.imobile", "com.fedmobile", "com.ge.capital.konysbiapp", "com.axis.mobile")
 
@@ -150,22 +167,26 @@ object AutoAdd {
     )
     private val gotFrom = listOf(
         rx("""(?:recebeu|recebido)\s*(?:uma\s+)?(?:transfer[êe]ncia\s+|pix\s+)?(?:de\s+)?$money\s*de\s+(.+?)(?=\s+(?:via|em|com|pelo|pela|no|na|foi)\b|[.!\n]|$)"""),
-        rx("""(?:received|got)\s*$money\s*from\s+(.+?)(?=\s+(?:via|using|on|in|to|is)\b|[.!\n]|$)"""),
-        rx("""$money\s*received\s+from\s+(.+?)(?=\s+(?:via|using|on|in|to|is)\b|[.!\n]|$)"""),
+        rx("""(?:received|got)\s*$money\s*from\s+(.+?)(?=\s+(?:via|using|on|in|to|is|deposited|credited)\b|[.!\n]|$)"""),
+        rx("""$money\s*received\s+from\s+(.+?)(?=\s+(?:via|using|on|in|to|is|deposited|credited)\b|[.!\n]|$)"""),
     )
+    /** "Rahul paid you ₹250": the only wording with the name before the amount. */
+    private val paidYou = rx("""^\s*(.+?)\s+(?:paid|sent)\s+you\s*$money""")
 
     /** "Paid ₹250 to Swiggy" / "₹1,200 received from Rahul": amount, direction and the full payee; null if it isn't one. */
     fun upiNotice(text: String): UpiNotice? {
         val t = text.replace('\u00a0', ' ')
         if (noticeSkip.containsMatchIn(t)) return null
-        fun hit(list: List<Regex>, type: com.paisaplus.compose.data.TransactionType) = list.firstNotNullOfOrNull { it.find(t) }?.let { m ->
+        fun notice(amount: String, payee: String, type: com.paisaplus.compose.data.TransactionType): UpiNotice? {
             // "1.234,56" (comma then 1–2 digits at the end) is the Brazilian form; anything else is "1,234.56".
-            val num = m.groupValues[1].trimEnd('.', ',').let { if (Regex(""",\d{1,2}$""").containsMatchIn(it)) it.replace(".", "").replace(',', '.') else it.replace(",", "") }
-            val paise = runCatching { java.math.BigDecimal(num).movePointRight(2).longValueExact() }.getOrNull() ?: return@let null
-            val who = m.groupValues[2].trim().trimEnd('.', ',', '!').take(60)
-            if (paise <= 0 || who.isBlank()) null else UpiNotice(paise, type, who)
+            val num = amount.trimEnd('.', ',').let { if (Regex(""",\d{1,2}$""").containsMatchIn(it)) it.replace(".", "").replace(',', '.') else it.replace(",", "") }
+            val paise = runCatching { java.math.BigDecimal(num).movePointRight(2).longValueExact() }.getOrNull() ?: return null
+            val who = payee.trim().trimEnd('.', ',', '!').take(60)
+            return if (paise <= 0 || who.isBlank()) null else UpiNotice(paise, type, who)
         }
+        fun hit(list: List<Regex>, type: com.paisaplus.compose.data.TransactionType) = list.firstNotNullOfOrNull { it.find(t) }?.let { m -> notice(m.groupValues[1], m.groupValues[2], type) }
         return hit(paidTo, com.paisaplus.compose.data.TransactionType.EXPENSE) ?: hit(gotFrom, com.paisaplus.compose.data.TransactionType.INCOME)
+            ?: paidYou.find(t)?.let { m -> notice(m.groupValues[2], m.groupValues[1], com.paisaplus.compose.data.TransactionType.INCOME) }
     }
 
     fun upiApp(body: String): UpiApp? =
@@ -186,6 +207,8 @@ object AutoAdd {
     fun payee(merchant: String?, body: String): String? {
         if (salary.containsMatchIn(body)) return "Salary"
         if (cardBill(merchant, body)) return "Credit card payment"
+        // Axio names no shop. An Amazon notice, when there is one, supplies the real name before this is reached.
+        if (merchant == null && payLater.containsMatchIn(body)) return if (payLaterEmi.containsMatchIn(body)) "Amazon Pay Later EMI" else "Amazon Pay Later"
         val raw = merchant?.trim()?.trimEnd('.', ',')?.takeIf { it.length in 2..60 } ?: return null
         // Bank codes: "VPS*Thrikkaka" -> Thrikkaka; "INF*INFT*046078" / "BIL*INFT*FJD4" carry no name -> ask.
         val m = if ('*' in raw) raw.substringAfterLast('*').takeIf { s -> s.count(Char::isLetter) >= 5 } ?: return null else raw

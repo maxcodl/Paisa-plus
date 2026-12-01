@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.withTransaction
+import com.paisaplus.compose.data.settleCardEmis
 import com.paisaplus.compose.data.AccountEntity
 import com.paisaplus.compose.data.ExpenseEntity
 import com.paisaplus.compose.data.groupKey
@@ -41,16 +42,21 @@ interface MessageInboxDao {
     fun pending(): Flow<List<MessageInboxEntity>>
     @Query("SELECT * FROM message_inbox WHERE fingerprint = :id")
     suspend fun get(id: String): MessageInboxEntity?
+    @Query("SELECT * FROM message_inbox")
+    suspend fun all(): List<MessageInboxEntity>
     @Query("SELECT * FROM message_inbox WHERE status = 'PENDING' ORDER BY receivedAt DESC")
     suspend fun pendingList(): List<MessageInboxEntity>
-    @Query("SELECT * FROM message_inbox WHERE status = 'HINT' AND amountPaise = :amountPaise AND receivedAt BETWEEN :from AND :to ORDER BY abs(receivedAt - :at) LIMIT 1")
-    suspend fun hintNear(amountPaise: Long, from: Long, to: Long, at: Long): MessageInboxEntity?
+    @Query("SELECT * FROM message_inbox WHERE status = 'HINT' AND amountPaise = :amountPaise AND type = :type AND receivedAt BETWEEN :from AND :to ORDER BY abs(receivedAt - :at) LIMIT 1")
+    suspend fun hintNear(amountPaise: Long, type: TransactionType, from: Long, to: Long, at: Long): MessageInboxEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(row: MessageInboxEntity): Long
     @Query("UPDATE message_inbox SET status = :status, body = '' WHERE fingerprint = :id")
     suspend fun finish(id: String, status: String)
     /** Puts an alert wrongly judged a duplicate by older rules back in line, with its text, to be judged again. */
     @Query("UPDATE message_inbox SET status = 'PENDING', body = :body WHERE fingerprint = :id AND status = 'DUPLICATE'")
     suspend fun reopen(id: String, body: String): Int
+    /** A scan found no ledger entry for an alert saved or merged earlier (deleted since): back in line, to be judged again. */
+    @Query("UPDATE message_inbox SET status = 'PENDING', body = :body WHERE fingerprint = :id AND status IN ('IMPORTED', 'MERGED')")
+    suspend fun reopenSettled(id: String, body: String): Int
     /** UPI-app notices old enough that their bank alert should have come ([from]..[to] by posted time). */
     @Query("SELECT * FROM message_inbox WHERE status = 'HINT' AND receivedAt BETWEEN :from AND :to")
     suspend fun hintsBetween(from: Long, to: Long): List<MessageInboxEntity>
@@ -115,7 +121,9 @@ class MessageInboxRepository @Inject constructor(
         val result = BankMessageParser.parse(body)
         if (result is MessageParseResult.Ignored) return StatementParser.parse(body)?.let { applyStatement(it, receivedAt) } ?: result.reason
         val p = (result as MessageParseResult.Candidate).transaction
-        val fingerprint = messageFingerprint(body, p, receivedAt)
+        // Alerts saved before the 10-minute window have the one-day fingerprint: the same SMS (within 30 min) keeps it.
+        val legacy = messageFingerprint(body, p, receivedAt, legacy = true)
+        val fingerprint = if (p.reference == null && db.messageInbox().get(legacy)?.let { kotlin.math.abs(it.receivedAt - receivedAt) < 30 * 60_000L } == true) legacy else messageFingerprint(body, p, receivedAt)
         val inserted = db.withTransaction {
             val id = db.messageInbox().insert(MessageInboxEntity(
                 fingerprint, source.take(100), body, receivedAt,
@@ -132,11 +140,13 @@ class MessageInboxRepository @Inject constructor(
             // A scan re-judges earlier "duplicates": the rules were looser (any same-amount entry that day), and it costs one lookup.
             if (scan && seen?.status == "DUPLICATE" && db.messageInbox().reopen(fingerprint, body) > 0) { ScanLog.note("re-checked an earlier duplicate"); return settle(fingerprint, scan, notify = false) }
             if (scan && seen?.status == "PENDING") return settle(fingerprint, scan, notify = false)
+            // Saved or merged earlier but the entry is gone (not just in Recently deleted): a scan brings the alert back.
+            if (scan && seen != null && seen.status in setOf("IMPORTED", "MERGED") && !inLedger(seen) && db.messageInbox().reopenSettled(fingerprint, body) > 0) { ScanLog.note("its entry is missing: re-checked"); return settle(fingerprint, scan, notify = false) }
             // Already saved earlier: a scan still records the name this alert used for that entry's payee.
-            if (scan && seen != null && seen.status in setOf("MERGED", "IMPORTED", "DUPLICATE")) learnFromSaved(seen, body)
+            if (scan && seen != null && seen.status in setOf("MERGED", "IMPORTED", "DUPLICATE")) { renameDisputeFooterEntry(seen, body); learnFromSaved(seen, body) }
             return "Message already detected"
         }
-        return settle(fingerprint, scan, notify = !scan).also { if (it == AUTO_ADDED && !scan) com.paisaplus.compose.work.Reminders.reschedule(ctx, db) }
+        return settle(fingerprint, scan, notify = !scan).also { if (it == AUTO_ADDED && !scan) { db.settleCardEmis(); com.paisaplus.compose.work.Reminders.reschedule(ctx, db) } }
     }
 
     /**
@@ -184,7 +194,7 @@ class MessageInboxRepository @Inject constructor(
         val key = ms(statementDate)
         val old = st.find(card.id, key)
         // A bank statement you entered by hand is the more careful figure; an alert never replaces it.
-        if (old?.source == "MANUAL") return "Statement already entered"
+        if (old?.source == "MANUAL" || st.list().any { it.accountId == card.id && it.source == "MANUAL" && kotlin.math.abs(it.dueDate - ms(due)) <= 10 * 86_400_000L }) return "Statement already entered"
         st.upsert(com.paisaplus.compose.data.StatementEntity(old?.id ?: 0, card.id, key, ms(due), total, min, "SMS", old?.paid ?: false))
         com.paisaplus.compose.work.Reminders.reschedule(ctx, db)
         return STATEMENT_SAVED
@@ -231,6 +241,11 @@ class MessageInboxRepository @Inject constructor(
 
     private suspend fun settle(fingerprint: String, scan: Boolean, notify: Boolean): String {
         val row = db.messageInbox().get(fingerprint)?.takeIf { it.status == "PENDING" } ?: return DUPLICATE
+        if (AutoAdd.payLaterEmi.containsMatchIn(row.body) && AutoAdd.payLaterEmiTracked(db.loans().list(), row.amountPaise)) {
+            ScanLog.note("Pay Later EMI already in Loans")
+            db.messageInbox().finish(fingerprint, "DUPLICATE")
+            return DUPLICATE
+        }
         val accounts = db.accounts().list()
         val account = AutoAdd.account(accounts, row.accountSuffix, row.body)
         val hint = hintFor(row)
@@ -238,8 +253,10 @@ class MessageInboxRepository @Inject constructor(
         val known = db.expenses().payeeNames()
         // Own-account transfer (the debit names another of your accounts) or a card bill: a Transfer, never a UPI-app payment.
         val own = parsed?.counterSuffix?.let { c -> accounts.firstOrNull { it.id != account?.id && it.number.filter(Char::isDigit).endsWith(c) } }
-        val transfer = own != null || AutoAdd.cardBill(parsed?.merchant ?: row.merchant, row.body)
-        val name = if (own != null) "Transfer to ${own.name}"
+        val cardPay = billMatch(row, account, accounts) != null || AutoAdd.cardBill(parsed?.merchant ?: row.merchant, row.body)
+        val transfer = own != null || cardPay
+        val name = if (own != null) own.name
+            else if (cardPay) "Credit card payment"
             else AutoAdd.aliasFor(db.payeeAlias().list(), parsed?.merchant ?: row.merchant)
             ?: AutoAdd.complete(AutoAdd.payee(hint?.merchant.takeUnless { transfer }, "") ?: AutoAdd.payee(parsed?.merchant ?: row.merchant, row.body), known)
         val old =System.currentTimeMillis() - row.receivedAt >= FRESH_MS
@@ -272,6 +289,8 @@ class MessageInboxRepository @Inject constructor(
         }
         // Only fresh alerts are added unattended; older ones not in the statement wait in Review as possibly missed.
         if (old) { ScanLog.note("older than 2 days and not in your statements"); return ADDED_TO_REVIEW }
+        // A card repayment is two alerts that must end up as one pair of entries: Review pairs them (see confirmBill).
+        if (cardPay) { ScanLog.note("card payment: confirm in Review"); return ADDED_TO_REVIEW }
         if (!transfer && nearMatch(row)) { ScanLog.note("same amount saved within 3 days (maybe the same payment)"); return ADDED_TO_REVIEW }
         if (account == null) { ScanLog.note("account not recognised"); return ADDED_TO_REVIEW }
         if (parsed == null) { ScanLog.note("not a bank alert"); return ADDED_TO_REVIEW }
@@ -283,6 +302,37 @@ class MessageInboxRepository @Inject constructor(
         if (added == 0L) return DUPLICATE
         if (notify) AutoAddNotice.show(ctx, added, name, row.amountPaise / 100.0, row.type, account.name)
         return AUTO_ADDED
+    }
+
+    /**
+     * A card bill is two alerts: the bank's debit (it rarely names the card) and the card's "payment received". The other
+     * alert's entry, if already saved (same amount within 2 days): for a card credit the one plain bank debit, for a bank
+     * debit the card payment still missing its bank side. Read-only; [confirmBill] links the pair.
+     */
+    private suspend fun billMatch(row: MessageInboxEntity, account: AccountEntity?, accounts: List<AccountEntity>): ExpenseEntity? {
+        account ?: return null
+        val credit = account.cardType == com.paisaplus.compose.data.CardType.CREDIT
+        val bank = account.cardType == com.paisaplus.compose.data.CardType.BANK
+        if (!(credit && row.type == TransactionType.INCOME || bank && row.type == TransactionType.EXPENSE)) return null
+        val transfers = com.paisaplus.compose.data.transferIds(db.categories().list())
+        val banks = accounts.filter { it.cardType == com.paisaplus.compose.data.CardType.BANK }.map { it.id }
+        val cards = accounts.filter { it.cardType == com.paisaplus.compose.data.CardType.CREDIT }.map { it.id }
+        val amount = row.amountPaise / 100.0
+        val from = row.receivedAt - 2 * 86_400_000L
+        val to = row.receivedAt + 2 * 86_400_000L
+        val dao = db.expenses()
+        if (credit) return dao.near(banks, TransactionType.EXPENSE, amount, from, to).filter { it.categoryId !in transfers }.singleOrNull()
+        if (dao.near(banks, TransactionType.EXPENSE, amount, from, to).any { it.categoryId in transfers }) return null
+        return dao.near(cards, TransactionType.INCOME, amount, from, to).filter { it.categoryId in transfers }.singleOrNull()
+    }
+
+    /** An alert's entry is in the ledger (by its bank reference, or same direction and amount within 3 days) or in Recently deleted. */
+    private suspend fun inLedger(row: MessageInboxEntity): Boolean {
+        if (row.reference != null && db.expenses().hasNote("Ref ${row.reference}")) return true
+        val days3 = 3 * 86_400_000L
+        val amount = row.amountPaise / 100.0
+        if (db.expenses().near(db.accounts().list().map { it.id }, row.type, amount, row.receivedAt - days3, row.receivedAt + days3).isNotEmpty()) return true
+        return db.deleted().list().any { it.type == row.type && kotlin.math.abs(it.amount - amount) < 0.005 && kotlin.math.abs(it.time - row.receivedAt) <= days3 }
     }
 
     /**
@@ -300,13 +350,23 @@ class MessageInboxRepository @Inject constructor(
             .minByOrNull { kotlin.math.abs(it.time - row.receivedAt) }
     }
 
+    /** Older parsers saved ICICI's "To dispute call 18001080/SMS BLOCK…" footer as the payee: a scan gives the entry the alert's real name. */
+    private suspend fun renameDisputeFooterEntry(row: MessageInboxEntity, body: String) {
+        val merchant = (BankMessageParser.parse(body) as? MessageParseResult.Candidate)?.transaction?.merchant ?: return
+        val account = AutoAdd.account(db.accounts().list(), row.accountSuffix, body) ?: return
+        val e = db.expenses().atTime(account.id, row.type, row.amountPaise / 100.0, row.receivedAt)?.takeIf { it.name.startsWith("Dispute Call", ignoreCase = true) } ?: return
+        val name = AutoAdd.aliasFor(db.payeeAlias().list(), merchant) ?: AutoAdd.complete(AutoAdd.payee(merchant, body), db.expenses().payeeNames()) ?: return
+        expenses.update(e.copy(name = name))
+        ScanLog.note("renamed \"${e.name}\" → $name")
+    }
+
     /** The ledger entry stamped with this alert's time is the same payment: its payee gets the alert's (and any app's) name as an alias. */
     private suspend fun learnFromSaved(row: MessageInboxEntity, body: String) {
         if (!AutoAdd.hasName(row.merchant)) return
         val account = AutoAdd.account(db.accounts().list(), row.accountSuffix, body) ?: return
         val e = db.expenses().atTime(account.id, row.type, row.amountPaise / 100.0, row.receivedAt) ?: return
         // Transfers carry generated names; cryptic statement names say nothing.
-        if (AutoAdd.crypticName(e.name) || e.name.startsWith("Transfer ") || e.name == "Credit card payment") return
+        if (AutoAdd.crypticName(e.name) || e.name.startsWith("Transfer ") || e.name == "Credit card payment" || db.accounts().list().any { it.name.equals(e.name, true) }) return
         learn(e.name, row.merchant, hintFor(row)?.merchant)
     }
 
@@ -342,7 +402,7 @@ class MessageInboxRepository @Inject constructor(
 
     /** A UPI app's own notice for the same payment (same amount within 10 minutes), if one was seen. */
     private suspend fun hintFor(row: MessageInboxEntity): MessageInboxEntity? =
-        db.messageInbox().hintNear(row.amountPaise, row.receivedAt - HINT_MS, row.receivedAt + HINT_MS, row.receivedAt)
+        db.messageInbox().hintNear(row.amountPaise, row.type, row.receivedAt - HINT_MS, row.receivedAt + HINT_MS, row.receivedAt)
 
     private fun appOf(source: String) = com.paisaplus.compose.data.UpiApp.entries.firstOrNull { it.label == source }?.name
 
@@ -368,7 +428,7 @@ class MessageInboxRepository @Inject constructor(
         val known = db.expenses().payeeNames()
         db.expenses().list().filter { e ->
             e.time in from..to && kotlin.math.abs(e.amount - h.amountPaise / 100.0) < 0.005 && e.type == h.type && e.upiApp == null &&
-                listOf("Auto-added", "Reviewed").any { e.note?.startsWith(it) == true }
+                listOf("Auto-added", "Added from", "Reviewed").any { e.note?.startsWith(it) == true }
         }.forEach { e ->
             val full = AutoAdd.complete(AutoAdd.payee(h.payee, ""), known)
             val better = full != null && (AutoAdd.crypticName(e.name) || full.startsWith(e.name, ignoreCase = true))
@@ -470,6 +530,28 @@ class MessageInboxRepository @Inject constructor(
         db.messageInbox().finish(id, "IMPORTED")
         added
     }.also { guard.check() } // after the transaction commits: puts back any balance this save lost
+
+    /**
+     * Saves a card repayment from Review as its pair: this alert's entry on [accountId] and the other side on [otherId]
+     * (bank for a card credit, card for a bank debit). An entry for the other side already saved (same amount within
+     * 2 days) is linked (made Transfer) instead of added again. Returns this alert's entry id, 0 if already handled.
+     */
+    suspend fun confirmBill(id: String, accountId: Long, categoryId: Long, name: String, otherId: Long): Long = db.withTransaction {
+        val row = db.messageInbox().get(id) ?: return@withTransaction 0L
+        if (row.status != "PENDING") return@withTransaction 0L
+        require(db.accounts().get(otherId) != null) { "Choose an existing account" }
+        val mine = db.accounts().get(accountId) ?: throw IllegalArgumentException("Choose an existing account")
+        val added = confirm(id, accountId, categoryId, name)
+        if (added == 0L) return@withTransaction 0L
+        val amount = row.amountPaise / 100.0
+        val opposite = if (row.type == TransactionType.INCOME) TransactionType.EXPENSE else TransactionType.INCOME
+        val gap = 2 * 86_400_000L
+        val other = db.expenses().near(listOf(otherId), opposite, amount, row.receivedAt - gap, row.receivedAt + gap).minByOrNull { kotlin.math.abs(it.time - row.receivedAt) }
+        // Each side is named after the account on the other side ("Federal Bank Visa Card" on the bank, "Federal Bank" on the card).
+        if (other != null) expenses.update(other.copy(categoryId = categoryId, name = mine.name))
+        else expenses.add(ExpenseEntity(name = mine.name, amount = amount, time = row.receivedAt, type = opposite, accountId = otherId, categoryId = categoryId, note = "Card payment paired in Review"))
+        added
+    }.also { guard.check() }
 
     /** Balance check for the scan, which adds and merges many entries. */
     suspend fun checkBalances() = guard.check()

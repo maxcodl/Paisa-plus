@@ -111,8 +111,8 @@
     <string name="paid_with_bank_app">Paid from banking app</string>
     <string name="bank_app">Bank app</string>
     <string name="transfer_saved">Transfer saved</string>
-    <string name="banking_apps">Banking apps</string>
-    <string name="banking_apps_summary">Read alerts from these apps\' notifications</string>
+    <string name="banking_apps">Banking &amp; UPI apps</string>
+    <string name="banking_apps_summary">Read alerts from these apps\' notifications. UPI apps you tick are the choices under Paid with.</string>
     <string name="banking_apps_x">%1$d selected</string>
     <string name="source_sms_summary">Alerts from your default SMS app</string>
     <string name="source_gmail_summary">Bank emails shown by Gmail</string>
@@ -393,6 +393,8 @@
     <string name="per_month">/mo</string>
     <string name="purchase_counted_twice">%1$s (%2$s) looks like this purchase, already charged to the card. Mark it so the EMI is not counted or posted again.</string>
     <string name="mark_charged">Already on the card</string>
+    <string name="add_purchase_to_card">Add the purchase to the card</string>
+    <string name="add_purchase_to_card_hint">Records the principal as a charge today, so the card matches the bank</string>
     <string name="purchase_on_card">Purchase already on the card</string>
     <string name="purchase_on_card_hint">The full amount is already a charge: installments are tracked, not posted again</string>
     <string name="view">View</string>
@@ -401,6 +403,7 @@
     <string name="emi">EMI</string>
     <string name="debug_info">Debug info</string>
     <string name="debug_info_summary">Show ids and the owed, EMI and used breakdown on cards and transactions</string>
+    <string name="export_database">Export database</string>
     <string name="x_open">%1$d open</string>
     <string name="tenure_months">Tenure (months)</string>
     <string name="paid">Paid</string>
@@ -749,6 +752,8 @@
     <string name="merged_into_x">Merged into %1$s</string>
     <string name="renamed_to_x">Renamed to %1$s</string>
     <string name="paid_with">Paid with</string>
+    <string name="custom_app">Custom app</string>
+    <string name="custom_type">Custom type</string>
     <string name="upi">UPI</string>
     <string name="tap_to_pay">Tap to pay</string>
     <string name="swipe">Swipe</string>
@@ -798,6 +803,18 @@
     <string name="payment_due_date">Payment due date</string>
     <string name="statement_total">Statement total</string>
     <string name="minimum_due">Minimum due</string>
+    <string name="repayment_schedule">Repayment schedule</string>
+    <string name="import_schedule">Add schedule</string>
+    <string name="schedule_hint">Paste CSV: installment_no,due_date,emi,principal,interest,closing_principal</string>
+    <string name="schedule_bad_row_x">Installment %1$d can\'t be read or doesn\'t add up. Nothing was saved.</string>
+    <string name="schedule_empty">No installments found.</string>
+    <string name="principal_outstanding">Principal outstanding</string>
+    <string name="interest_left">Interest left</string>
+    <string name="pay_minimum">Pay minimum</string>
+    <string name="mark_as_paid">Mark as paid</string>
+    <string name="statement">Statement</string>
+    <string name="mark_unpaid">Mark unpaid</string>
+    <string name="minimum_paid_x_left">Minimum paid · %1$s left</string>
     <string name="app_estimate_x">App estimate: %1$s</string>
     <string name="bank_vs_estimate_x">Bank vs estimate: %1$s</string>
     <string name="past_statements">Past statements</string>
@@ -807,4 +824,72 @@
     <string name="estimate_breakdown">Charges so far + upcoming EMI</string>
     <string name="bill_x_due_on_x">Bill %1$s · due %2$s</string>
     <string name="est_bill_x_on_x">Est. bill %1$s · %2$s</string>
+    <string name="overdue_title_x">Payment overdue: %1$s</string>
+    <string name="overdue_text_x_on_x">₹%1$s was due %2$s and looks unpaid</string>
+    <string name="mark_installment_paid">Mark this month as paid</string>
+    <string name="likely_card_bill">Likely card bill</string>
+    <string name="welcome_messages">Welcome messages</string>
+    <string name="welcome_messages_hint">One per line, mixed in with the built-in lines. Put *stars* around a word to colour it. Home shows a new one each time you open the app.</string>
+    <string-array name="welcome_morning">
+        <item>Let\'s make *today* count.</item>
+        <item>Fresh start, fresh *budget*.</item>
+        <item>*Coffee* first, then the numbers.</item>
+        <item>Small *savings* add up.</item>
+        <item>A calm look at your *money*.</item>
+    </string-array>
+    <string-array name="welcome_afternoon">
+        <item>Halfway there. Check in on your *spending*.</item>
+        <item>Keep an eye on the *little things*.</item>
+        <item>Your *future self* says thanks.</item>
+        <item>Spend with *purpose* today.</item>
+        <item>*Steady* wins the month.</item>
+    </string-array>
+    <string-array name="welcome_evening">
+        <item>Wrap up the day, tally the *numbers*.</item>
+        <item>Everything *accounted* for?</item>
+        <item>Tomorrow\'s budget starts *tonight*.</item>
+        <item>Nice work keeping *track*.</item>
+        <item>Time to log what you *spent* today.</item>
+    </string-array>
+    <string name="wave">Wave</string>
+    <string name="use_theme_colour">Use theme colour (Monet)</string>
+    <string name="first_colour">First colour</string>
+    <string name="second_colour">Second colour</string>
+    <string name="diagonal">Diagonal</string>
+    <string name="vertical">Vertical</string>
+    <string name="horizontal">Horizontal</string>
+    <string name="radial">Radial</string>
+    <string-array name="greeting_morning">
+        <item>Good morning</item>
+        <item>Rise and shine</item>
+        <item>Morning</item>
+        <item>Hello there</item>
+        <item>Hey, early bird</item>
+    </string-array>
+    <string-array name="greeting_afternoon">
+        <item>Good afternoon</item>
+        <item>Hey there</item>
+        <item>Afternoon</item>
+        <item>Hello</item>
+        <item>Welcome back</item>
+    </string-array>
+    <string-array name="greeting_evening">
+        <item>Good evening</item>
+        <item>Evening</item>
+        <item>Welcome back</item>
+        <item>Hey there</item>
+        <item>Hello again</item>
+    </string-array>
+    <string name="overdue">Overdue</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="in_n_days">in %1$d days</string>
+    <string name="message_paid_from">Paid from</string>
+    <string name="message_paid_to_card">Paid to card</string>
+    <string name="export_csv">Export CSV</string>
+    <string name="export_csv_summary">Every transaction with its account, category and note; can be imported again</string>
+    <string name="export_loans_csv">Export loans CSV</string>
+    <string name="export_loans_csv_summary">Every loan and EMI with all its settings</string>
+    <string name="import_loans_csv">Import loans CSV</string>
+    <string name="import_loans_csv_summary">Adds loans or updates the ones with the same name, label and account</string>
+    <string name="loans_imported_x">Imported %1$d loans</string>
 </resources>

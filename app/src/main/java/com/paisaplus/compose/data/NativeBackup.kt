@@ -43,6 +43,8 @@ data class Snapshot(
     val settings: JsonObject = JsonObject(emptyMap()),
     val aliases: List<com.paisaplus.compose.messages.PayeeAliasEntity> = emptyList(),
     val statements: List<StatementEntity> = emptyList(),
+    /** Alerts already seen or waiting in Review: without them a restored phone re-judges every recent alert. */
+    val inbox: List<com.paisaplus.compose.messages.MessageInboxEntity> = emptyList(),
 )
 
 /**
@@ -71,12 +73,13 @@ object NativeBackup {
                 put("categories", arr(s.categories) { mapOf("id" to it.id, "name" to it.name, "description" to it.description, "icon" to it.icon, "budget" to it.budget, "isBudget" to it.isBudget, "color" to it.color, "isDefault" to it.isDefault) })
                 put("debts", arr(s.debts) { mapOf("id" to it.id, "name" to it.name, "description" to it.description, "amount" to it.amount, "dateTime" to it.dateTime, "expiryDateTime" to it.expiryDateTime, "debtType" to it.debtType.name) })
                 put("debt_transactions", arr(s.debtTransactions) { mapOf("id" to it.id, "debtId" to it.debtId, "amount" to it.amount, "time" to it.time) })
-                put("loans", arr(s.loans) { mapOf("id" to it.id, "name" to it.name, "kind" to it.kind.name, "account" to it.account, "emi" to it.emi, "tenure" to it.tenure, "paid" to it.paid, "principal" to it.principal, "nextDue" to it.nextDue, "autoPost" to it.autoPost, "dueDay" to it.dueDay, "remindDays" to it.remindDays, "accountNo" to it.accountNo) })
+                put("loans", arr(s.loans) { mapOf("id" to it.id, "name" to it.name, "kind" to it.kind.name, "account" to it.account, "emi" to it.emi, "tenure" to it.tenure, "paid" to it.paid, "principal" to it.principal, "nextDue" to it.nextDue, "autoPost" to it.autoPost, "dueDay" to it.dueDay, "remindDays" to it.remindDays, "accountNo" to it.accountNo, "label" to it.label, "charged" to it.charged, "schedule" to it.schedule) })
                 put("recurring_rules", arr(s.rules) { mapOf("id" to it.id, "name" to it.name, "amount" to it.amount, "type" to it.type.name, "category" to it.category, "account" to it.account, "frequency" to it.frequency.name, "next" to it.next, "remind" to it.remind, "dueDay" to it.dueDay) })
                 put("deleted_expenses", arr(s.deleted) { mapOf("id" to it.id, "originalId" to it.originalId, "name" to it.name, "amount" to it.amount, "time" to it.time, "type" to it.type.name, "accountId" to it.accountId, "categoryId" to it.categoryId, "deletedAt" to it.deletedAt, "note" to it.note, "method" to it.method, "upiApp" to it.upiApp) })
                 // Names bank alerts use for people; older builds neither write nor read this table.
                 put("statements", arr(s.statements) { mapOf("id" to it.id, "accountId" to it.accountId, "statementDate" to it.statementDate, "dueDate" to it.dueDate, "total" to it.total, "minDue" to it.minDue, "source" to it.source, "paid" to it.paid) })
                 put("payee_aliases", arr(s.aliases) { mapOf("key" to it.key, "alias" to it.alias, "name" to it.name) })
+                put("message_inbox", arr(s.inbox) { mapOf("fingerprint" to it.fingerprint, "source" to it.source, "body" to it.body, "receivedAt" to it.receivedAt, "amountPaise" to it.amountPaise, "type" to it.type.name, "accountSuffix" to it.accountSuffix, "merchant" to it.merchant, "reference" to it.reference, "isUpi" to it.isUpi, "score" to it.score, "status" to it.status) })
             })
             put("settings", s.settings)
         },
@@ -96,12 +99,13 @@ object NativeBackup {
             categories = rows("categories").map { CategoryEntity(it.l("id"), it.s("name"), it.sn("description"), it.i("icon"), it.d("budget"), it.b("isBudget"), it.i("color"), it.b("isDefault")) },
             debts = rows("debts").map { DebtEntity(it.l("id"), it.s("name"), it.s("description"), it.d("amount"), it.l("dateTime"), it.l("expiryDateTime"), DebtType.valueOf(it.s("debtType"))) },
             debtTransactions = rows("debt_transactions").map { DebtTransactionEntity(it.l("id"), it.l("debtId"), it.d("amount"), it.l("time")) },
-            loans = rows("loans").map { LoanEntity(it.l("id"), it.s("name"), LoanKind.valueOf(it.s("kind")), it.s("account"), it.d("emi"), it.i("tenure"), it.i("paid"), it.d("principal"), it.l("nextDue"), it.b("autoPost"), it.i("dueDay"), remindDays = it.p("remindDays")?.intOrNull ?: 3, accountNo = it.sn("accountNo").orEmpty()) },
+            loans = rows("loans").map { LoanEntity(it.l("id"), it.s("name"), LoanKind.valueOf(it.s("kind")), it.s("account"), it.d("emi"), it.i("tenure"), it.i("paid"), it.d("principal"), it.l("nextDue"), it.b("autoPost"), it.i("dueDay"), remindDays = it.p("remindDays")?.intOrNull ?: 3, accountNo = it.sn("accountNo").orEmpty(), label = it.sn("label").orEmpty(), charged = it.p("charged")?.booleanOrNull ?: false, schedule = it.sn("schedule").orEmpty()) },
             rules = rows("recurring_rules").map { RecurringRuleEntity(it.l("id"), it.s("name"), it.d("amount"), TransactionType.valueOf(it.s("type")), it.s("category"), it.s("account"), Frequency.valueOf(it.s("frequency")), it.l("next"), it.b("remind"), it.i("dueDay")) },
             deleted = rows("deleted_expenses").map { DeletedExpenseEntity(it.l("id"), it.l("originalId"), it.s("name"), it.d("amount"), it.l("time"), TransactionType.valueOf(it.s("type")), it.l("accountId"), it.l("categoryId"), it.l("deletedAt"), it.sn("note"), it.sn("method"), it.sn("upiApp")) },
             settings = root["settings"] as? JsonObject ?: JsonObject(emptyMap()),
             statements = rows("statements").map { StatementEntity(it.l("id"), it.l("accountId"), it.l("statementDate"), it.l("dueDate"), it.d("total"), it.d("minDue"), it.s("source"), it.b("paid")) },
             aliases = rows("payee_aliases").map { com.paisaplus.compose.messages.PayeeAliasEntity(it.s("key"), it.s("alias"), it.s("name")) },
+            inbox = rows("message_inbox").map { com.paisaplus.compose.messages.MessageInboxEntity(it.s("fingerprint"), it.s("source"), it.s("body"), it.l("receivedAt"), it.l("amountPaise"), TransactionType.valueOf(it.s("type")), it.sn("accountSuffix"), it.sn("merchant"), it.sn("reference"), it.b("isUpi"), it.d("score"), it.s("status")) },
         )
     }
 
@@ -142,7 +146,7 @@ class BackupManager @Inject constructor(
         Snapshot(
             db.expenses().list(), db.accounts().list(), db.categories().list(),
             db.debts().list(), db.debts().allTransactions(), db.loans().list(),
-            db.recurring().list(), db.deleted().list(), settings.export(), db.payeeAlias().list(), db.statements().list(),
+            db.recurring().list(), db.deleted().list(), settings.export(), db.payeeAlias().list(), db.statements().list(), db.messageInbox().all(),
         )
     }
 
@@ -170,6 +174,7 @@ class BackupManager @Inject constructor(
             s.loans.forEach { db.loans().upsert(it) }
             s.rules.forEach { db.recurring().upsert(it) }
             if (s.deleted.isNotEmpty()) db.deleted().insertAll(s.deleted)
+            s.inbox.forEach { db.messageInbox().insert(it) }
         }
         settings.import(s.settings)
         guard.rebaseline() // restored balances are the new baseline

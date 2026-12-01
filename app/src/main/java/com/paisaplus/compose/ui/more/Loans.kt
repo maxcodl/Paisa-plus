@@ -86,7 +86,17 @@ import androidx.compose.material3.DropdownMenuItem
 import com.paisaplus.compose.data.DebtEntity
 import com.paisaplus.compose.data.DebtType
 import com.paisaplus.compose.data.ExpenseEntity
+import com.paisaplus.compose.data.TransactionType
 import com.paisaplus.compose.data.LoanEntity
+import com.paisaplus.compose.ui.theme.glass
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.paisaplus.compose.data.afterInstallment
+import com.paisaplus.compose.data.withSchedule
+import com.paisaplus.compose.data.billPaymentsOf
+import com.paisaplus.compose.data.dueThisMonth
+import com.paisaplus.compose.data.installmentsOf
 import com.paisaplus.compose.data.LoanKind
 import com.paisaplus.compose.data.dayOfMonth
 import com.paisaplus.compose.data.likelyPurchase
@@ -128,16 +138,11 @@ private val LoanEntity.title get() = label.ifBlank { name }
 private val LoanEntity.kindLabel get() = if (kind == LoanKind.EMI) str(R.string.card_emi) else str(R.string.loan)
 private val LoanEntity.icon get() = if (kind == LoanKind.EMI) Icons.Rounded.CreditCard else Icons.Rounded.AccountBalance
 private val LoanEntity.progress get() = if (tenure > 0) (paid.toFloat() / tenure).coerceIn(0f, 1f) else 0f
-private val LoanEntity.total get() = if (tenure > 0) tenure * emi else principal
+private val LoanEntity.total get() = rows.takeIf { it.isNotEmpty() }?.sumOf { it.emi } ?: if (tenure > 0) tenure * emi else principal
 /** Days until the last installment (next due + the remaining months); unknown tenure → next due. */
 private val LoanEntity.daysLeft get() = ZoneId.systemDefault().let { z ->
     val next = Instant.ofEpochMilli(nextDue).atZone(z).toLocalDate()
     ChronoUnit.DAYS.between(LocalDate.now(z), if (tenure > 0) next.plusMonths((tenure - paid - 1).coerceAtLeast(0).toLong()) else next)
-}
-
-/** Installments posted for [l]: auto-posted ones are named "<name> <Loan|EMI> n/N"; imports may carry the bare name. */
-private fun installmentsOf(l: LoanEntity, expenses: List<ExpenseEntity>) = expenses.filter {
-    it.name.equals(l.name, true) || it.name.startsWith("${l.name} ${l.category} ", true)
 }
 
 /**
@@ -164,7 +169,11 @@ fun LoansScreen(vm: AppViewModel, onBack: () -> Unit, onOpenLoan: (Long) -> Unit
         LoanTab.BORROWING -> active
         LoanTab.COMPLETED -> d.loans.filter { it.closed }
     }
-    val newLoan = { editing = LoanEntity(name = "", kind = LoanKind.LOAN, account = d.accounts.firstOrNull()?.account?.name.orEmpty(), emi = 0.0, tenure = 0, nextDue = System.currentTimeMillis()) }
+    val newLoan = { editing = LoanEntity(name = "", kind = LoanKind.LOAN, account = d.accounts.firstOrNull()?.account?.name.orEmpty(), emi = 0.0, tenure = 0, nextDue = java.time.LocalDateTime.now().plusMonths(1).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()) }  // a new loan's first installment is next month, not today
+    // The bar refracts the list scrolling under it. Only the list is recorded (never the bar), so the glass can't sample itself.
+    val bgGlass = com.paisaplus.compose.ui.theme.LocalGlass.current
+    val listLayer = rememberLayerBackdrop()
+    val barGlass = bgGlass?.let { it.copy(backdrop = rememberCombinedBackdrop(it.backdrop, listLayer)) }
     Scaffold(
         topBar = {
             BackTopBar(str(R.string.loans_tab), onBack) {
@@ -184,13 +193,18 @@ fun LoansScreen(vm: AppViewModel, onBack: () -> Unit, onOpenLoan: (Long) -> Unit
             }
         },
         bottomBar = {
-            Surface(
+            // The control draws its own glass: given the list-refracting one it floats like the tab bar, else it keeps its usual look on a plain pill.
+            if (barGlass != null) SegmentedTabs(LoanTab.entries, tab, { it.label }, { tab = it }, Modifier.navigationBarsPadding().padding(16.dp, 0.dp, 16.dp, 12.dp), glass = barGlass)
+            else Surface(
                 Modifier.navigationBarsPadding().padding(16.dp, 0.dp, 16.dp, 12.dp).fillMaxWidth(),
                 shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) { SegmentedTabs(LoanTab.entries, tab, { it.label }, { tab = it }, Modifier.padding(6.dp)) }
+            ) { SegmentedTabs(LoanTab.entries, tab, { it.label }, { tab = it }, Modifier.padding(6.dp), glass = null) }
         },
     ) { pad ->
-        LazyColumn(contentPadding = PaddingValues(16.dp, pad.calculateTopPadding() + 8.dp, 16.dp, pad.calculateBottomPadding() + 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(
+            Modifier.then(if (barGlass != null) Modifier.layerBackdrop(listLayer) else Modifier),
+            contentPadding = PaddingValues(16.dp, pad.calculateTopPadding() + 8.dp, 16.dp, pad.calculateBottomPadding() + 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             item { LoansHero(lentRows.sumOf { it.remaining }, owedRows.sumOf { it.remaining } + active.sumOf { it.remaining }, lentRows.count { !it.settled }, active) }
             if (shownDebts.isEmpty() && shownLoans.isEmpty()) item {
                 EmptyState(
@@ -199,17 +213,17 @@ fun LoansScreen(vm: AppViewModel, onBack: () -> Unit, onOpenLoan: (Long) -> Unit
                 )
             }
             if (shownDebts.isNotEmpty()) item { SectionTitle(if (tab == LoanTab.COMPLETED) str(R.string.completed) else str(R.string.active), Modifier.padding(top = 0.dp)) }
-            items(shownDebts, key = { "d" + it.debt.id }) { DebtCard(it) { onOpenDebt(it.debt.id) } }
+            items(shownDebts, key = { "d" + it.debt.id }) { androidx.compose.foundation.layout.Box(Modifier.animateItem()) { DebtCard(it) { onOpenDebt(it.debt.id) } } }
             if (shownLoans.isNotEmpty()) item { Text(str(R.string.loans_emis), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
-            items(shownLoans, key = { "l" + it.id }) { LoanCard(it) { onOpenLoan(it.id) } }
+            items(shownLoans, key = { "l" + it.id }) { androidx.compose.foundation.layout.Box(Modifier.animateItem()) { LoanCard(it) { onOpenLoan(it.id) } } }
         }
     }
     editingDebt?.let { DebtSheet(it, vm) { editingDebt = null } }
     editing?.let { l ->
         LoanSheet(
-            l, d.accounts.map { it.account.name },
+            l, d.accounts.map { it.account.name }, cards = d.accounts.filter { it.account.cardType == com.paisaplus.compose.data.CardType.CREDIT }.map { it.account.name },
             onDismiss = { editing = null },
-            onSave = { vm.saveLoan(it); editing = null },
+            onSave = { l2, p -> vm.saveLoan(l2, p); editing = null },
             onDelete = { vm.deleteLoan(l); editing = null },
             names = vm.names.collectAsStateWithLifecycle().value,
         )
@@ -235,7 +249,7 @@ private fun LoansHero(lent: Double, owed: Double, lentOpen: Int, loans: List<Loa
     val p = LocalPaisaColors.current
     val c = MaterialTheme.colorScheme
     val total = loans.sumOf { it.total }
-    val paid = loans.sumOf { it.paid * it.emi }
+    val paid = loans.sumOf { it.paidAmount }
     val progress = if (total > 0) (paid / total).toFloat().coerceIn(0f, 1f) else 0f
     TintCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.padding(20.dp)) {
@@ -260,6 +274,40 @@ private fun LoansHero(lent: Double, owed: Double, lentOpen: Int, loans: List<Loa
             }
         }
     }
+}
+
+/** Paste a repayment schedule as CSV; one that doesn't add up is refused, naming the row. */
+@Composable
+private fun ScheduleDialog(hasSchedule: Boolean, onDismiss: () -> Unit, onRemove: () -> Unit, onImport: (List<com.paisaplus.compose.data.ScheduleRow>) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(str(R.string.repayment_schedule)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(str(R.string.schedule_hint), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(text, { text = it; error = "" }, Modifier.fillMaxWidth(), minLines = 6, maxLines = 10, isError = error.isNotEmpty())
+                if (error.isNotEmpty()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                val p = com.paisaplus.compose.data.parseScheduleCsv(text)
+                when {
+                    p.badRow != null -> error = str(R.string.schedule_bad_row_x, p.badRow)
+                    p.rows.isEmpty() -> error = str(R.string.schedule_empty)
+                    else -> onImport(p.rows)
+                }
+            }) { Text(str(R.string.ok)) }
+        },
+        dismissButton = {
+            Row {
+                if (hasSchedule) TextButton(onRemove) { Text(str(R.string.remove)) }
+                TextButton(onDismiss) { Text(str(R.string.cancel)) }
+            }
+        },
+    )
 }
 
 @Composable
@@ -312,7 +360,16 @@ fun LoanDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onOpenTx: (
     val t = rememberTonal(seed)
     var editing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val history = remember(d.expenses, l) { installmentsOf(l, d.expenses) }
+    var importing by remember { mutableStateOf(false) }
+    var showRows by remember { mutableStateOf(false) }
+    val rows = remember(l.schedule) { l.rows }
+    val aliases by vm.aliases.collectAsStateWithLifecycle()
+    val history = remember(d.expenses, d.accounts, l, aliases) {
+        val account = d.accounts.firstOrNull { it.account.name.equals(l.account, true) }?.account
+        // On a credit card, installments are charges; what paid them is the bill payment.
+        if (account?.cardType == com.paisaplus.compose.data.CardType.CREDIT) billPaymentsOf(l, d.expenses, account.id, aliases)
+        else installmentsOf(l, d.expenses, account?.id, aliases).sortedByDescending { it.time }
+    }
 
     Scaffold(
         topBar = {
@@ -348,7 +405,7 @@ fun LoanDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onOpenTx: (
                         WavyProgress(l.progress, colors = t)
                         Spacer(Modifier.height(16.dp))
                         Row {
-                            Stat(str(R.string.paid), l.paid * l.emi, null, Modifier.weight(1f))
+                            Stat(str(R.string.paid), l.paidAmount, null, Modifier.weight(1f))
                             Stat(str(R.string.remaining), l.remaining, seed, Modifier.weight(1f), Alignment.CenterHorizontally)
                             Stat(str(R.string.total), l.total, null, Modifier.weight(1f), Alignment.End)
                         }
@@ -386,7 +443,20 @@ fun LoanDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onOpenTx: (
                             HorizontalDivider(Modifier.padding(horizontal = 20.dp))
                             DetailRow(Icons.Rounded.Payments, str(R.string.principal), money(l.principal))
                         }
+                        l.principalLeft?.let { left ->
+                            HorizontalDivider(Modifier.padding(horizontal = 20.dp))
+                            DetailRow(Icons.Rounded.Payments, str(R.string.principal_outstanding), money(left))
+                            HorizontalDivider(Modifier.padding(horizontal = 20.dp))
+                            DetailRow(Icons.Rounded.Payments, str(R.string.interest_left), money(l.remaining - left))
+                        }
                     }
+                }
+            }
+            if (!l.closed && l.charged && l.tenure > 0 && l.dueThisMonth()) item {
+                Button({ vm.saveLoan(l.afterInstallment()) }, Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 56.dp), shape = CircleShape) {
+                    Icon(Icons.Rounded.Check, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(str(R.string.mark_installment_paid), style = MaterialTheme.typography.titleMedium)
                 }
             }
             if (!l.closed && l.tenure > 0) item {
@@ -400,19 +470,45 @@ fun LoanDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onOpenTx: (
                     Text(str(R.string.mark_as_done), style = MaterialTheme.typography.titleMedium)
                 }
             }
+            item { SectionTitle(str(R.string.repayment_schedule)) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ importing = true }, Modifier.weight(1f)) { Text(if (rows.isEmpty()) str(R.string.import_schedule) else str(R.string.replace)) }
+                    if (rows.isNotEmpty()) OutlinedButton({ showRows = !showRows }, Modifier.weight(1f)) { Text(str(R.string.view)) }
+                }
+            }
+            if (showRows) itemsIndexed(rows, key = { _, r -> "s${r.no}" }) { i, r ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val tone = if (i < l.paid) c.onSurfaceVariant else c.onSurface
+                    Column(Modifier.weight(1f)) {
+                        Text(r.due.format(com.paisaplus.compose.ui.dayFmt), color = tone)
+                        Text(str(R.string.principal) + " " + money(r.principal) + " · " + money(r.interest), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    }
+                    Text(money(r.emi), color = tone)
+                }
+            }
             item { SectionTitle(str(R.string.payment_history)) }
             if (history.isEmpty()) item { Text(str(R.string.no_payments_yet), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
             itemsIndexed(history, key = { _, e -> e.id }) { i, e ->
                 Box(Modifier.segmented(i, history.size).clickable { onOpenTx(e.id) }) {
-                    TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name)
+                    TransactionRow(
+                        e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name, showDate = true,
+                        badge = if (e.type == TransactionType.INCOME) { { Text(str(R.string.likely_card_bill), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant) } } else null,
+                    )
                 }
             }
         }
     }
+    if (importing) ScheduleDialog(
+        hasSchedule = rows.isNotEmpty(),
+        onDismiss = { importing = false },
+        onRemove = { importing = false; vm.saveLoan(l.copy(schedule = "")) },
+        onImport = { importing = false; vm.saveLoan(l.withSchedule(it)) },
+    )
     if (editing) LoanSheet(
-        l, d.accounts.map { it.account.name },
+        l, d.accounts.map { it.account.name }, cards = d.accounts.filter { it.account.cardType == com.paisaplus.compose.data.CardType.CREDIT }.map { it.account.name },
         onDismiss = { editing = false },
-        onSave = { vm.saveLoan(it); editing = false },
+        onSave = { l2, p -> vm.saveLoan(l2, p); editing = false },
         onDelete = { editing = false; vm.deleteLoan(l); onBack() },
         names = vm.names.collectAsStateWithLifecycle().value,
     )
@@ -427,7 +523,7 @@ fun LoanDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onOpenTx: (
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun LoanSheet(l: LoanEntity, accounts: List<String>, onDismiss: () -> Unit, onSave: (LoanEntity) -> Unit, onDelete: () -> Unit, names: List<String> = emptyList()) {
+private fun LoanSheet(l: LoanEntity, accounts: List<String>, cards: List<String> = emptyList(), onDismiss: () -> Unit, onSave: (LoanEntity, Boolean) -> Unit, onDelete: () -> Unit, names: List<String> = emptyList()) {
     val isNew = l.id == 0L
     var kind by rememberSaveable { mutableStateOf(l.kind) }
     var name by rememberSaveable { mutableStateOf(l.name) }
@@ -442,6 +538,16 @@ private fun LoanSheet(l: LoanEntity, accounts: List<String>, onDismiss: () -> Un
     var charged by rememberSaveable { mutableStateOf(l.charged) }
     var accountNo by rememberSaveable { mutableStateOf(l.accountNo) }
     var remind by rememberSaveable { mutableStateOf(l.remindDays.toString()) }
+    var addPurchase by rememberSaveable { mutableStateOf(false) }
+    // Monthly, tenure and principal fill each other in (principal = monthly × tenure, as a no-interest EMI) until you type that field yourself.
+    var emiTyped by rememberSaveable { mutableStateOf(!isNew) }
+    var principalTyped by rememberSaveable { mutableStateOf(l.principal > 0) }
+    fun sync(newEmi: String, newTenure: String, newPrincipal: String) {
+        val e = newEmi.toAmount() ?: 0.0; val p = newPrincipal.toAmount() ?: 0.0; val t = newTenure.toIntOrNull() ?: 0
+        if (t <= 0) return
+        if (!principalTyped && e > 0) principal = (Math.round(e * t * 100) / 100.0).plainOrEmpty()
+        else if (!emiTyped && p > 0) emi = (Math.round(p / t * 100) / 100.0).plainOrEmpty()
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     val emiV = emi.toAmount()
     val tenureV = if (tenure.isBlank()) 0 else tenure.toIntOrNull()
@@ -460,15 +566,15 @@ private fun LoanSheet(l: LoanEntity, accounts: List<String>, onDismiss: () -> Un
             Text(if (kind == LoanKind.EMI) str(R.string.card) else str(R.string.paid_from), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (if (account.isBlank() || accounts.any { it.equals(account, true) }) accounts else accounts + account).forEach { a ->
-                    FilterChip(selected = a.equals(account, true), onClick = { account = a }, label = { Text(a) })
+                    FilterChip(selected = a.equals(account, true), onClick = { account = a; kind = if (cards.any { it.equals(a, true) }) LoanKind.EMI else LoanKind.LOAN }, label = { Text(a) })
                 }
             }
-            AmountField(emi, { emi = it }, str(R.string.monthly_installment))
+            AmountField(emi, { emi = it; emiTyped = it.isNotBlank(); sync(it, tenure, principal) }, str(R.string.monthly_installment))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(tenure, { tenure = it.filter(Char::isDigit) }, label = { Text(str(R.string.tenure_months)) }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(tenure, { tenure = it.filter(Char::isDigit); sync(emi, tenure, principal) }, label = { Text(str(R.string.tenure_months)) }, singleLine = true, modifier = Modifier.weight(1f))
                 OutlinedTextField(paid, { paid = it.filter(Char::isDigit) }, label = { Text(str(R.string.paid)) }, singleLine = true, modifier = Modifier.weight(1f))
             }
-            AmountField(principal, { principal = it }, str(R.string.principal_optional))
+            AmountField(principal, { principal = it; principalTyped = it.isNotBlank(); sync(emi, tenure, it) }, str(R.string.principal_optional))
             DateField(str(R.string.next_due), next, { next = it }, Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (kind == LoanKind.LOAN) OutlinedTextField(accountNo, { accountNo = it.filter(Char::isDigit).takeLast(6) }, label = { Text(str(R.string.loan_account_digits)) }, singleLine = true, modifier = Modifier.weight(1f))
@@ -481,6 +587,14 @@ private fun LoanSheet(l: LoanEntity, accounts: List<String>, onDismiss: () -> Un
                 }
                 Switch(charged, { charged = it })
             }
+            val onCard = cards.any { it.equals(account, true) }
+            if (isNew && (kind == LoanKind.EMI || onCard) && !charged && (principal.toAmount() ?: 0.0) > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(str(R.string.add_purchase_to_card), style = MaterialTheme.typography.titleSmall)
+                    Text(str(R.string.add_purchase_to_card_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(addPurchase, { addPurchase = it })
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(str(R.string.auto_add_installments), style = MaterialTheme.typography.titleSmall)
@@ -492,12 +606,14 @@ private fun LoanSheet(l: LoanEntity, accounts: List<String>, onDismiss: () -> Un
                 if (!isNew) OutlinedButton(onClick = { confirmDelete = true }) { Text(str(R.string.delete)) }
                 Button(
                     onClick = {
+                        val purchase = addPurchase && isNew && !charged && (principal.toAmount() ?: 0.0) > 0
                         onSave(
                             l.copy(
-                                name = name.trim(), label = label.trim(), kind = kind, account = account, emi = emiV!!, tenure = tenureV!!, paid = paidV!!,
-                                principal = principal.toAmount() ?: 0.0, nextDue = next, autoPost = autoPost, charged = charged && kind == LoanKind.EMI, accountNo = if (kind == LoanKind.LOAN) accountNo else "", remindDays = remind.toIntOrNull() ?: 3,
+                                name = name.trim(), label = label.trim(), kind = if (cards.any { it.equals(account, true) }) LoanKind.EMI else kind, account = account, emi = emiV!!, tenure = tenureV!!, paid = paidV!!,
+                                principal = principal.toAmount() ?: 0.0, nextDue = next, autoPost = autoPost, charged = charged && (kind == LoanKind.EMI || cards.any { it.equals(account, true) }), accountNo = if (kind == LoanKind.LOAN) accountNo else "", remindDays = remind.toIntOrNull() ?: 3,
                                 dueDay = if (isNew || next != l.nextDue) dayOfMonth(next) else l.dueDay,
                             ),
+                            purchase,
                         )
                     },
                     enabled = ok,

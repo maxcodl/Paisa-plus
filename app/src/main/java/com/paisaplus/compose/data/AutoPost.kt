@@ -41,10 +41,22 @@ fun RecurringRuleEntity.advance(t: LocalDateTime): LocalDateTime = when (frequen
     Frequency.MONTHLY -> monthly(t, dueDay)
 }
 
+/** [this] after one installment: counted as paid, next due a month on. */
+fun LoanEntity.afterInstallment(zone: ZoneId = ZoneId.systemDefault()) =
+    copy(paid = paid + 1, nextDue = rows.getOrNull(paid + 1)?.due?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: monthly(nextDue.local(zone), dueDay).millis(zone))
+
+/** An installment is due this month or overdue; false once this month's is marked and next due has moved on. */
+fun LoanEntity.dueThisMonth(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()) =
+    !YearMonth.from(nextDue.local(zone)).isAfter(YearMonth.from(today))
+
 /** Flutter's applyDue cut-off: today 23:59. */
 private fun endOfToday(now: LocalDateTime) = now.toLocalDate().atTime(23, 59)
 
 private const val GUARD = 60
+
+/** Loans and rules whose account still exists: posting one with a stale name would create a stray account and put its rows there. */
+fun <T> List<T>.onKnownAccount(accounts: List<AccountEntity>, account: (T) -> String): List<T> =
+    filter { item -> accounts.any { it.name.equals(account(item), ignoreCase = true) } }
 
 /** loan_service.dart applyDue: every auto-post installment due by end of today; returns rows + advanced loans. */
 fun dueLoans(loans: List<LoanEntity>, now: LocalDateTime, zone: ZoneId): Pair<List<StatementRow>, List<LoanEntity>> {
@@ -52,20 +64,20 @@ fun dueLoans(loans: List<LoanEntity>, now: LocalDateTime, zone: ZoneId): Pair<Li
     val rows = mutableListOf<StatementRow>()
     val changed = mutableListOf<LoanEntity>()
     for (start in loans) {
-        if (!start.autoPost) continue
+        if (!start.autoPost || start.charged) continue // a purchase already on the card is billed by the card: paid moves only when you mark it
         var loan = start
         var guard = 0
         while (!loan.closed && !loan.nextDue.local(zone).isAfter(end) && guard++ < GUARD) {
             if (!loan.charged) rows += StatementRow(
                 name = "${loan.name} ${loan.category} ${loan.paid + 1}" + if (loan.tenure > 0) "/${loan.tenure}" else "",
-                amount = loan.emi,
+                amount = loan.nextEmi,
                 time = loan.nextDue,
                 type = TransactionType.EXPENSE,
                 category = loan.category,
                 account = loan.account,
                 bank = loan.account,
             )
-            loan = loan.copy(paid = loan.paid + 1, nextDue = monthly(loan.nextDue.local(zone), loan.dueDay).millis(zone))
+            loan = loan.afterInstallment(zone)
         }
         if (loan != start) changed += loan
     }
@@ -134,12 +146,15 @@ fun missingByName(rows: List<StatementRow>, accounts: List<AccountEntity>, categ
 @Singleton
 class AutoPoster @Inject constructor(private val db: PaisaDatabase, private val expenses: ExpenseRepository) {
     suspend fun run(now: LocalDateTime = LocalDateTime.now(), zone: ZoneId = ZoneId.systemDefault()): Int = db.withTransaction {
-        val (loanRows, loans) = dueLoans(db.loans().list(), now, zone)
-        val (ruleRows, rules) = dueRecurring(db.recurring().list(), now, zone)
+        val accounts = db.accounts().list()
+        ledgerPaid(db.loans().list(), accounts, db.expenses().list(), zone, db.payeeAlias().list()).forEach { db.loans().upsert(it) }
+        val (loanRows, loans) = dueLoans(db.loans().list().onKnownAccount(accounts) { it.account }, now, zone)
+        val (ruleRows, rules) = dueRecurring(db.recurring().list().onKnownAccount(accounts) { it.account }, now, zone)
         val n = post(loanRows + ruleRows)
         loans.forEach { db.loans().upsert(it) }
         rules.forEach { db.recurring().upsert(it) }
         generateStatements(now.toLocalDate(), zone)
+        db.settleCardEmis(zone)
         n
     }
 
@@ -152,7 +167,7 @@ class AutoPoster @Inject constructor(private val db: PaisaDatabase, private val 
         val expenses = db.expenses().list()
         for (a in db.accounts().list()) {
             if (a.cardType != CardType.CREDIT) continue
-            val day = a.statementDay ?: 31
+            val day = cycleDay(a)
             val ym = YearMonth.from(today)
             val stmt = clampDay(ym, day).takeIf { it <= today } ?: clampDay(ym.minusMonths(1), day)
             val key = stmt.atStartOfDay(zone).toInstant().toEpochMilli()

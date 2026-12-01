@@ -23,6 +23,9 @@ import com.paisaplus.compose.data.ImportPreview
 import androidx.room.withTransaction
 import com.paisaplus.compose.data.TransactionType
 import com.paisaplus.compose.data.CardType
+import com.paisaplus.compose.data.csvExport
+import com.paisaplus.compose.data.loansCsv
+import com.paisaplus.compose.data.parseLoansCsv
 import com.paisaplus.compose.data.LockSettings
 import com.paisaplus.compose.data.MoneyFormat
 import kotlinx.coroutines.flow.map
@@ -33,6 +36,7 @@ import com.paisaplus.compose.data.DebtEntity
 import com.paisaplus.compose.data.DebtRepository
 import com.paisaplus.compose.data.DebtTransactionEntity
 import com.paisaplus.compose.data.CategoryEntity
+import com.paisaplus.compose.data.settleCardEmis
 import com.paisaplus.compose.data.CategoryRepository
 import com.paisaplus.compose.data.CreditUsage
 import com.paisaplus.compose.data.ExpenseEntity
@@ -185,7 +189,7 @@ class AppViewModel @Inject constructor(
         AppData(
             loading = false,
             accounts = a.map { acc ->
-                val emi = l.filter { it.kind == LoanKind.EMI && !it.charged && it.account.equals(acc.name, ignoreCase = true) }.sumOf { it.remaining }
+                val emi = l.filter { it.kind == LoanKind.EMI && !it.charged && it.account.equals(acc.name, ignoreCase = true) }.sumOf { it.owedOnCard }
                 AccountRow(acc, creditUsage(acc, a, l), emi, nextBill(acc, e, l, today, ZoneId.systemDefault(), st, a),
                     l.filter { it.kind == LoanKind.EMI && it.charged && !it.closed && it.account.equals(acc.name, ignoreCase = true) }.sumOf { it.remaining })
             },
@@ -218,6 +222,8 @@ class AppViewModel @Inject constructor(
     val totalsSkip = combine(data, excludeTransfers) { d, on -> if (on) transferIds(d.categories) else emptySet() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     val userName = settings.userName.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+    val welcomeMessages = settings.welcomeMessages.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+    fun setWelcomeMessages(v: String) = viewModelScope.launch { settings.setWelcomeMessages(v) }
     val userImage = settings.userImage.stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     /** Copies [uri] into app storage, downscaled to 512px (null = remove the photo). */
@@ -264,7 +270,7 @@ class AppViewModel @Inject constructor(
 
     init {
         // A payment (or any entry) moves a card's bill, so its reminders follow.
-        viewModelScope.launch { expenses.all().drop(1).debounce(2000).collect { Reminders.reschedule(ctx, db) } }
+        viewModelScope.launch { expenses.all().drop(1).debounce(2000).collect { db.settleCardEmis(); Reminders.reschedule(ctx, db) } }
         // Fail-safe: a balance that moved away from its transactions without you editing the account is put back, and you're told.
         // The check runs at start, before the screen is listening to [messages] (it has no replay): wait for a listener.
         viewModelScope.launch {
@@ -338,11 +344,10 @@ class AppViewModel @Inject constructor(
         val to = accs[toId] ?: return@launch
         if (fromId == toId || amount <= 0) return@launch
         val cat = transferCategory()
-        val card = to.cardType == CardType.CREDIT
         val method = if (bankApp != null) com.paisaplus.compose.data.PaymentMethod.BANK_APP.name else null
         db.withTransaction {
-            expenses.add(ExpenseEntity(name = if (card) "Credit card payment" else "Transfer to ${to.name}", amount = amount, time = time, type = TransactionType.EXPENSE, accountId = fromId, categoryId = cat, method = method, upiApp = bankApp))
-            expenses.add(ExpenseEntity(name = if (card) "Credit card payment" else "Transfer from ${from.name}", amount = amount, time = time, type = TransactionType.INCOME, accountId = toId, categoryId = cat, method = method, upiApp = bankApp))
+            expenses.add(ExpenseEntity(name = to.name, amount = amount, time = time, type = TransactionType.EXPENSE, accountId = fromId, categoryId = cat, method = method, upiApp = bankApp))
+            expenses.add(ExpenseEntity(name = from.name, amount = amount, time = time, type = TransactionType.INCOME, accountId = toId, categoryId = cat, method = method, upiApp = bankApp))
         }
         messages.emit(UiMessage(str(R.string.transfer_saved)))
     }
@@ -368,15 +373,12 @@ class AppViewModel @Inject constructor(
         if (otherId == e.accountId) return@launch
         val cat = transferCategory()
         val expenseSide = e.type == TransactionType.EXPENSE
-        val to = if (expenseSide) other else mine
-        val from = if (expenseSide) mine else other
-        val card = to.cardType == CardType.CREDIT
         val leg = transferLegOf(e, otherId)
         db.withTransaction {
             expenses.update(e.copy(categoryId = cat))
             if (leg != null) expenses.update(leg.copy(categoryId = cat))
             else expenses.add(ExpenseEntity(
-                name = if (card) "Credit card payment" else if (expenseSide) "Transfer from ${from.name}" else "Transfer to ${to.name}",
+                name = mine.name, // the other side is named after the account it came from / went to
                 amount = e.amount, time = e.time, type = if (expenseSide) TransactionType.INCOME else TransactionType.EXPENSE,
                 accountId = otherId, categoryId = cat, method = e.method, upiApp = e.upiApp,
             ))
@@ -407,6 +409,8 @@ class AppViewModel @Inject constructor(
     fun saveAccount(a: AccountEntity) = viewModelScope.launch {
         val old = data.value.accountById[a.id]
         accounts.save(a)
+        // Loans and rules refer to their account by name.
+        if (old != null && old.name != a.name) { db.loans().renameAccount(old.name, a.name); db.recurring().renameAccount(old.name, a.name) }
         if (old != null && (old.statementDay != a.statementDay || old.dueDay != a.dueDay)) db.statements().clearAuto(a.id)
         postDueNow(report = false).join()
     }
@@ -430,7 +434,17 @@ class AppViewModel @Inject constructor(
         if (report || n > 0) messages.emit(UiMessage(if (n == 0) str(R.string.nothing_due) else if (n == 1) str(R.string.posted_1_transaction) else str(R.string.posted_x_transactions, n)))
     }
 
-    fun saveLoan(l: LoanEntity) = viewModelScope.launch { loans.save(l); postDueNow(report = false) }  // postDueNow reschedules reminders
+    /** [addPurchase]: a new Card EMI also records its purchase as a charge on the card (the loan is then marked as already on the card). */
+    fun saveLoan(l: LoanEntity, addPurchase: Boolean = false) = viewModelScope.launch {
+        loans.save(if (addPurchase) l.copy(charged = true) else l)
+        if (addPurchase && l.principal > 0) {
+            val d = data.value
+            val card = d.accounts.firstOrNull { it.account.name.equals(l.account, ignoreCase = true) }?.account
+            val cat = d.categories.firstOrNull { it.name.equals("Shopping", ignoreCase = true) } ?: d.categories.firstOrNull()
+            if (card != null && cat != null) expenses.add(ExpenseEntity(name = l.label.ifBlank { l.name }, amount = l.principal, time = System.currentTimeMillis(), type = TransactionType.EXPENSE, accountId = card.id, categoryId = cat.id, note = "Card EMI purchase"))
+        }
+        postDueNow(report = false)  // reschedules reminders
+    }
     fun deleteLoan(l: LoanEntity) = viewModelScope.launch { loans.delete(l) }
     fun saveRule(r: RecurringRuleEntity) = viewModelScope.launch { recurring.save(r); postDueNow(report = false) }
     fun deleteRule(r: RecurringRuleEntity) = viewModelScope.launch { recurring.delete(r); Reminders.reschedule(ctx, db) }
@@ -448,6 +462,58 @@ class AppViewModel @Inject constructor(
 
     fun exportTo(uri: Uri) = viewModelScope.launch {
         val msg = runCatching { backup.exportTo(uri); str(R.string.backup_saved) }.getOrElse { str(R.string.backup_failed_x, it.message) }
+        messages.emit(UiMessage(msg))
+    }
+
+    /** Settings › Data › Export CSV: every transaction in the import format (see [csvExport]). */
+    fun exportCsv(uri: Uri) = viewModelScope.launch {
+        val msg = runCatching {
+            val d = data.value
+            val text = csvExport(d.expenses, d.accounts.map { it.account }, d.categories, d.loans, aliases = db.payeeAlias().list())
+            withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(text) } }
+            str(R.string.saved)
+        }.getOrElse { str(R.string.couldn_t_save_the_file) }
+        messages.emit(UiMessage(msg))
+    }
+
+    /** Settings › Data › Export loans CSV: every loan and EMI with all its settings (see [loansCsv]). */
+    fun exportLoans(uri: Uri) = viewModelScope.launch {
+        val msg = runCatching {
+            val text = loansCsv(data.value.loans)
+            withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(text) } }
+            str(R.string.saved)
+        }.getOrElse { str(R.string.couldn_t_save_the_file) }
+        messages.emit(UiMessage(msg))
+    }
+
+    /** Settings › Data › Import loans CSV: a loan with the same name, label and account is updated, any other is added. */
+    fun importLoans(uri: Uri) = viewModelScope.launch {
+        val msg = runCatching {
+            val text = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() } }
+            val parsed = parseLoansCsv(text)
+            if (parsed.loans.isEmpty()) return@runCatching parsed.errors.firstOrNull() ?: str(R.string.couldn_t_read_file_x, "")
+            db.withTransaction {
+                val existing = db.loans().list()
+                for (l in parsed.loans) {
+                    val same = existing.firstOrNull { it.name.equals(l.name, true) && it.label.equals(l.label, true) && it.account.equals(l.account, true) }
+                    db.loans().upsert(l.copy(id = same?.id ?: 0, schedule = same?.schedule.orEmpty()))
+                }
+            }
+            Reminders.reschedule(ctx, db)
+            str(R.string.loans_imported_x, parsed.loans.size) + if (parsed.errors.isNotEmpty()) " · ${parsed.errors.size} skipped" else ""
+        }.getOrElse { str(R.string.couldn_t_read_file_x, it.message) }
+        messages.emit(UiMessage(msg))
+    }
+
+    /** Debug info › Export database: a raw copy of paisa.db (WAL folded in first), for inspecting a release build. */
+    fun exportDatabase(uri: Uri) = viewModelScope.launch {
+        val msg = runCatching {
+            withContext(Dispatchers.IO) {
+                db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
+                ctx.contentResolver.openOutputStream(uri)!!.use { out -> ctx.getDatabasePath("paisa.db").inputStream().use { it.copyTo(out) } }
+            }
+            str(R.string.backup_saved)
+        }.getOrElse { str(R.string.backup_failed_x, it.message) }
         messages.emit(UiMessage(msg))
     }
 

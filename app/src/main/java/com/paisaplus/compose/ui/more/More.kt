@@ -135,7 +135,7 @@ fun BudgetsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
             if (summary.rows.isEmpty()) item { EmptyState(Icons.Rounded.Savings, str(R.string.no_budgets_yet_tap_set)) }
-            items(summary.rows, key = { it.category.id }) { BudgetCard(it) { editing = it.category } }
+            items(summary.rows, key = { it.category.id }) { androidx.compose.foundation.layout.Box(Modifier.animateItem()) { BudgetCard(it) { editing = it.category } } }
             if (others.isNotEmpty()) {
                 item { SectionTitle(str(R.string.without_budget)) }
                 items(others, key = { "o" + it.id }) { cat ->

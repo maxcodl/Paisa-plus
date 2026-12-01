@@ -101,6 +101,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.Notifications as NotificationsOutlined
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.ZoneId
 import com.paisaplus.compose.data.monthTotals
@@ -149,6 +153,21 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingValues) {
         if (uri != null) if (d.accounts.isEmpty()) vm.import(uri) else confirm = uri
     }
     val pickBackup = { picker.launch(arrayOf("application/json", "*/*")) }
+    val welcome by vm.welcomeMessages.collectAsStateWithLifecycle()
+    // A new line every time the app comes to the front: the built-in lines for this time of day, mixed with yours.
+    var seed by remember { androidx.compose.runtime.mutableIntStateOf(kotlin.random.Random.nextInt()) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_START) seed = kotlin.random.Random.nextInt() }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val own = androidx.compose.ui.res.stringArrayResource(when (LocalTime.now().hour) { in 5..11 -> R.array.welcome_morning; in 12..16 -> R.array.welcome_afternoon; else -> R.array.welcome_evening }).toList()
+    val hellos = androidx.compose.ui.res.stringArrayResource(when (LocalTime.now().hour) { in 5..11 -> R.array.greeting_morning; in 12..16 -> R.array.greeting_afternoon; else -> R.array.greeting_evening }).toList()
+    val message = remember(welcome, seed) {
+        val r = kotlin.random.Random(seed)
+        HomeWords(hellos.random(r), (own + welcome.lines().map { it.trim() }.filter { it.isNotEmpty() }).random(r))
+    }
     val c = MaterialTheme.colorScheme
     // Transparent background = a custom backdrop is showing; don't cover it.
     val homeBg = if (c.background.alpha == 0f) Color.Transparent else c.surfaceContainerLow
@@ -159,24 +178,9 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingValues) {
         topBar = {
             TopAppBar(
                 scrollBehavior = LocalTopBarBehavior.current,
-                expandedHeight = 96.dp,
-                title = {
-                    Text(
-                        buildAnnotatedString {
-                            // At large text sizes the full greeting would truncate the name away.
-                            append(if (name.isNotBlank() && LocalDensity.current.fontScale > 1.3f) str(R.string.hi) else greeting())
-                            if (name.isNotBlank()) {
-                                append(", ")
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(name.trim()) }
-                            }
-                        },
-                        style = MaterialTheme.typography.headlineMediumEmphasized,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = if (homeBg.alpha == 0f) topBarContainer() else homeBg, scrolledContainerColor = c.surfaceContainer),
+                title = {},
+                // No shade: the wave and greeting show through the bar, which only carries the bell and photo.
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
                 actions = {
                     // Payments waiting for review plus auto-added ones still missing a category, method or app.
                     val inbox: com.paisaplus.compose.messages.MessageInboxViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
@@ -186,13 +190,12 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingValues) {
                         d.expenses.count { com.paisaplus.compose.ui.settings.needsTagging(it, fallback) }
                     }
                     val count = pending.size + toTag
-                    // Badge outside the button: an IconButton clips to its circle and would cut the count off.
+                    // A small dot when something waits (the count is on the payments page); badge outside the button so the circle doesn't clip it.
                     androidx.compose.material3.BadgedBox(
-                        badge = { if (count > 0) androidx.compose.material3.Badge(Modifier.offset(x = (-10).dp, y = 8.dp)) { Text(if (count > 99) "99+" else "$count") } },
-                        modifier = Modifier.padding(end = 4.dp),
+                        badge = { if (count > 0) androidx.compose.material3.Badge(Modifier.offset(x = (-12).dp, y = 10.dp).size(8.dp)) },
                     ) {
                         IconButton(onClick = { nav.go(Routes.PAYMENTS) }, Modifier.semantics { contentDescription = str(R.string.payments_to_review_x, count) }) {
-                            Icon(if (count > 0) Icons.Rounded.NotificationsActive else Icons.Rounded.Notifications, null)
+                            Icon(Icons.Outlined.NotificationsOutlined, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
                         }
                     }
                     Box(
@@ -216,7 +219,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingValues) {
                     onAction = pickBackup,
                 )
             }
-            else -> Dashboard(d, skip, name, hidden, modes, pad, outer.calculateBottomPadding(), vm::toggleHideBalance, nav)
+            else -> Dashboard(d, skip, name, message, hidden, modes, pad, outer.calculateBottomPadding(), vm::toggleHideBalance, nav)
         }
     }
 
@@ -231,6 +234,32 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingValues) {
     }
 }
 
+/** Greeting under the bar: "Good evening," in a light weight, the name in bold at the same size, then one welcome line, muted. */
+@Composable
+private fun Greeting(name: String, words: HomeWords) {
+    val big = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, lineHeight = 40.sp)
+    Column(Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 16.dp).offset(y = (-6).dp)) {
+        // At large text sizes the full greeting would truncate the name away.
+        val hello = if (name.isNotBlank() && LocalDensity.current.fontScale > 1.3f) str(R.string.hi) else words.hello
+        val c = MaterialTheme.colorScheme
+        // The theme (Monet) colour picks out the name and the first word of the welcome line.
+        Text(if (name.isNotBlank()) "$hello," else hello, style = big.copy(fontWeight = FontWeight.Light), color = c.onSurface.copy(alpha = 0.9f))
+        if (name.isNotBlank()) Text(name.trim(), style = big.copy(fontWeight = FontWeight.Bold), color = c.primary)
+        Text(
+            // *word* marks what the theme colour picks out; lines without marks stay plain.
+            buildAnnotatedString {
+                words.line.split('*').forEachIndexed { i, part ->
+                    if (i % 2 == 1) withStyle(SpanStyle(color = c.primary, fontWeight = FontWeight.SemiBold)) { append(part) } else append(part)
+                }
+            },
+            Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = c.onSurface.copy(alpha = 0.62f),
+        )
+    }
+}
+
+/** What Home says this time: a greeting word and a welcome line, picked fresh each time the app opens. */
+private data class HomeWords(val hello: String, val line: String)
+
 private fun greeting(): String = when (LocalTime.now().hour) {
     in 5..11 -> str(R.string.good_morning)
     in 12..16 -> str(R.string.good_afternoon)
@@ -238,7 +267,7 @@ private fun greeting(): String = when (LocalTime.now().hour) {
 }
 
 @Composable
-private fun Dashboard(d: AppData, skip: Set<Long>, name: String, hidden: Boolean, modes: List<BalanceMode>, pad: PaddingValues, bar: Dp, toggleHidden: () -> Unit, nav: NavHostController) {
+private fun Dashboard(d: AppData, skip: Set<Long>, name: String, words: HomeWords, hidden: Boolean, modes: List<BalanceMode>, pad: PaddingValues, bar: Dp, toggleHidden: () -> Unit, nav: NavHostController) {
     val start = LocalMonthStart.current
     val now = remember(start) { currentPeriod(start) }
     val salary = remember(d.categories) { salaryIds(d.categories) }
@@ -273,6 +302,7 @@ private fun Dashboard(d: AppData, skip: Set<Long>, name: String, hidden: Boolean
         contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, bar + 88.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { Greeting(name, words) }
         item { BalancePager(d, modes, month, last, lastSoFar.takeIf { showChange }, hidden, toggleHidden) }
         item { SectionTitle(str(R.string.overview), Modifier.semantics { heading() }) }
         (if (oneColumn) tiles.chunked(1) else tiles.chunked(2)).forEach { row ->
@@ -397,19 +427,32 @@ private fun BalancePage(title: String, amount: Double, hidden: Boolean, toggle: 
     }
 }
 
-/** Each card on its own cycle: statement date and bill, soonest first. */
+/** Each card on its own cycle: statement date and bill, soonest first. A due date within a week gets a chip; overdue or within a day is flagged. */
 @Composable
 private fun CardBills(bills: List<CardBill>, hidden: Boolean) {
+    val c = MaterialTheme.colorScheme
     val dim = LocalContentColor.current.copy(alpha = 0.78f)
-    Column(Modifier.padding(top = 12.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val today = remember { LocalDate.now() }
+    Column(Modifier.padding(top = 16.dp, end = 12.dp)) {
         HorizontalDivider(color = LocalContentColor.current.copy(alpha = 0.15f))
-        bills.forEach { b ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(b.card, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(str(R.string.due_x, b.date.format(dueFmt)), style = MaterialTheme.typography.bodySmall, color = dim)
+        bills.forEachIndexed { i, b ->
+            val days = java.time.temporal.ChronoUnit.DAYS.between(today, b.date).toInt()
+            Row(Modifier.padding(top = if (i == 0) 12.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(b.card, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(str(R.string.due_x, b.date.format(dueFmt)), style = MaterialTheme.typography.bodySmall, color = dim)
+                        if (days <= 7 && !b.minPaid) {
+                            val urgent = days <= 1
+                            Text(
+                                when { days < 0 -> str(R.string.overdue); days == 0 -> str(R.string.today); days == 1 -> str(R.string.tomorrow); else -> str(R.string.in_n_days, days) },
+                                Modifier.background(if (urgent) c.errorContainer else LocalContentColor.current.copy(alpha = 0.14f), CircleShape).padding(horizontal = 8.dp, vertical = 1.dp),
+                                style = MaterialTheme.typography.labelSmall, color = if (urgent) c.onErrorContainer else LocalContentColor.current,
+                            )
+                        }
+                    }
                 }
-                AmountText(b.amount, Modifier.widthIn(max = 160.dp), style = MaterialTheme.typography.titleSmall, hidden = hidden)
+                AmountText(b.amount, Modifier.widthIn(max = 160.dp), style = MaterialTheme.typography.titleMedium, hidden = hidden)
             }
         }
     }

@@ -117,7 +117,7 @@ private val upiApps = mapOf(
     "gpay" to UpiApp.GPAY, "google pay" to UpiApp.GPAY, "googlepay" to UpiApp.GPAY, "tez" to UpiApp.GPAY,
     "supermoney" to UpiApp.SUPERMONEY, "super.money" to UpiApp.SUPERMONEY, "super money" to UpiApp.SUPERMONEY,
     "phonepe" to UpiApp.PHONEPE, "phone pe" to UpiApp.PHONEPE, "paytm" to UpiApp.PAYTM, "bhim" to UpiApp.BHIM,
-    "cred" to UpiApp.CRED, "mobikwik" to UpiApp.MOBIKWIK, "freecharge" to UpiApp.FREECHARGE, "navi" to UpiApp.NAVI,
+    "cred" to UpiApp.CRED, "mobikwik" to UpiApp.MOBIKWIK, "freecharge" to UpiApp.FREECHARGE, "navi" to UpiApp.NAVI, "amazon pay" to UpiApp.AMAZON, "amazonpay" to UpiApp.AMAZON,
     "nubank" to UpiApp.NUBANK, "mercado pago" to UpiApp.MERCADOPAGO, "mercadopago" to UpiApp.MERCADOPAGO, "picpay" to UpiApp.PICPAY,
     "pagbank" to UpiApp.PAGBANK, "inter" to UpiApp.INTER, "other" to UpiApp.OTHER,
 )

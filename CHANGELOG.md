@@ -6,12 +6,30 @@
 - Statements are made automatically once a statement day passes, and rebuilt when you change the statement or due day
 - Paying a bill lowers it (a part payment lowers the amount and the minimum due); payments into any card of a shared-limit group count once
 - Reminders before and on the due date for card bills and loans, with a "remind days before" setting on each
+- Picking a credit card in the loan sheet makes it a Card EMI (a loan on a card was ignored by the card); a card's unbilled EMI counts its principal, and a purchase already on the card is billed as installments
+- Every tappable card and row now springs in on press; page changes use a smoother slide (tabs fade through) with the old page easing back; more lists animate when items move
+- Refunds, cashback and waivers no longer count as a bill payment; a new Card EMI can add its purchase to the card; precompiled startup profile for faster first opens
+- In the loan sheet, monthly, tenure and principal fill each other in until you type that field yourself; a loan's payment history only lists its own card's installments
+- Overdue alerts: a card bill or a bank-loan debit that came due in the last 3 days with no matching payment gets a notification (checked daily); new loans default to a first due date next month
+- Card EMIs marked "Purchase already on the card" are now marked paid when a payment into the card after the statement covers its minimum due and the installments in it; smaller top-ups don't count, and there's a manual "Mark this month as paid" button
+- Transactions opens on all time; the day label is a rounded card, and cards, day labels and grouped rows share one corner size (Settings › Corner roundness changes them together); bank account cards are more colourful; the Loans tab bar is glass
+- New Home header: a different greeting word and welcome line every time you open the app, with your name and one key word of the line in the theme (Monet) colour
+- New Wave background, drawn behind the whole app and tinted by your wallpaper (Monet) colour or a colour you pick; gradients get two colours, a direction (diagonal, vertical, horizontal, radial) and a theme-colour option
+- Home credit cards page: roomier bill list with larger names and amounts, and a chip on bills due within a week ("in 3 days", "Tomorrow", "Overdue"; red when due within a day)
+- Pay Later EMI texts ("Thanks for availing Rs… Pay Later credit") are read; a bank statement you entered beats one from a text; the EMI purchase check ignores old charges
 - Due-date and statement texts (loan EMI due, Pay Later bill, card statements) are read by the SMS scan and set the loan's due date or the card's statement
 - Shared-limit cards: swipe between the combined card and each card, and see one combined statement and bill
 - Home card bills are listed by due date, one row per shared-limit group
 - Card pages list the card's EMIs; EMIs already on the card show on the EMI side of the tile
 - Income and expense change on Home compares the same days of last month and stays blank for the first week
-- Database schema 11
+- Loans and recurring rules no longer create a stray bank account when their account name doesn't exist, and follow an account when it's renamed
+- Income no longer asks how it was paid; UPI choices under Paid with come from Settings › Sources › Banking & UPI apps (Amazon Pay included)
+- Pay minimum on a card's statement page: prefills the transfer, and once payments reach the minimum the bill shows what's left and its reminders and overdue alerts stop
+- A loan can hold the lender's repayment schedule (paste it as CSV on the loan page): paid, remaining and total use the real amounts, with principal outstanding and interest left shown, and a matching bank debit moves the loan to its next installment
+- Renaming a loan's transactions keeps them in its payment history: its own label and the payee's other names now count
+- Paid with: a "+ Custom app" chip under UPI and Bank app, and a "+ Custom type" chip for payment types (Cash, Wallet...); names you typed come back as chips
+- A card whose statement day is the 1st bills the whole previous month (1st to month end), so the estimated bill covers that month's charges and EMIs
+- Database schema 12
 ## 0.10.6
 
 - Card EMIs can be marked "purchase already on the card": they stay tracked but are no longer added to the card's used amount or posted again

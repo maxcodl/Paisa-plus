@@ -20,7 +20,7 @@ enum class BankApp(val label: String) {
 
 /** Which app made a [PaymentMethod.UPI] payment (stored by name; null = not set). */
 enum class UpiApp(val label: String) { GPAY("Google Pay"), SUPERMONEY("super.money"), PHONEPE("PhonePe"), PAYTM("Paytm"), BHIM("BHIM"), CRED("CRED"),
-    MOBIKWIK("MobiKwik"), FREECHARGE("Freecharge"), NAVI("Navi"),
+    MOBIKWIK("MobiKwik"), FREECHARGE("Freecharge"), NAVI("Navi"), AMAZON("Amazon Pay"),
     NUBANK("Nubank"), MERCADOPAGO("Mercado Pago"), PICPAY("PicPay"), PAGBANK("PagBank"), INTER("Inter"), OTHER("") }
 enum class CardType { CASH, BANK, WALLET, CREDIT }
 enum class DebtType { DEBT, CREDIT }
@@ -108,9 +108,18 @@ data class LoanEntity(
     @ColumnInfo(defaultValue = "0") val charged: Boolean = false, // the whole purchase is already a charge on the card: installments are tracked, never posted or added to used
     @ColumnInfo(defaultValue = "3") val remindDays: Int = 3,
     @ColumnInfo(defaultValue = "") val accountNo: String = "", // last digits of the bank loan account ("9692"), matches due-date SMS
+    @ColumnInfo(defaultValue = "") val schedule: String = "", // the lender's repayment schedule, see [decodeSchedule]; blank = every installment is [emi]
 ) {
+    val rows get() = decodeSchedule(schedule)
     val closed get() = tenure > 0 && paid >= tenure
-    val remaining get() = if (tenure > 0) (tenure - paid).coerceIn(0, tenure) * emi else 0.0
+    val remaining get() = rows.takeIf { it.isNotEmpty() }?.drop(paid)?.sumOf { it.emi } ?: if (tenure > 0) (tenure - paid).coerceIn(0, tenure) * emi else 0.0
+    val paidAmount get() = rows.takeIf { it.isNotEmpty() }?.take(paid)?.sumOf { it.emi } ?: (paid * emi)
+    /** The next installment's amount. */
+    val nextEmi get() = rows.getOrNull(paid)?.emi ?: emi
+    /** Principal still owed, known only from a schedule. */
+    val principalLeft get() = rows.takeIf { it.isNotEmpty() }?.let { r -> if (paid <= 0) r.first().closing + r.first().principal else r[minOf(paid, r.size) - 1].closing }
+    /** What the card counts as still to come: remaining principal when known (banks bill the interest month by month), else [remaining]. */
+    val owedOnCard get() = principalLeft ?: if (principal > 0 && tenure > 0) minOf(remaining, principal * (tenure - paid).coerceIn(0, tenure) / tenure) else remaining
     val category get() = if (kind == LoanKind.EMI) "EMI" else "Loan"
 }
 
