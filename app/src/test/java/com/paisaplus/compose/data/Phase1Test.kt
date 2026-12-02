@@ -99,15 +99,15 @@ class CreditUsageTest {
         assertEquals(3000.0, creditUsage(federal, all, loans)!!.used, 0.0)
 
         val e = listOf(
-            tx(1, 999.0, LocalDate.of(2026, 10, 1)),                          // on last statement day → previous bill
+            tx(1, 999.0, LocalDate.of(2026, 10, 1)),                          // a statement on the 1st bills the whole month, so the 1st is in this bill
             tx(1, 1200.0, LocalDate.of(2026, 10, 2)),
             tx(1, 300.0, LocalDate.of(2026, 10, 20), TransactionType.INCOME), // payment
             tx(2, 50.0, LocalDate.of(2026, 10, 21)),
             tx(2, 700.0, LocalDate.of(2026, 10, 22)),
         )
         val a = nextBill(amazon, e, loans, today, zone)!!
-        assertEquals(LocalDate.of(2026, 11, 1), a.date)
-        assertEquals(1200.0, a.charges, 0.0); assertEquals(2000.0, a.emi, 0.0); assertEquals(3200.0, a.total, 0.0) // full usage, payments not netted
+        assertEquals(LocalDate.of(2026, 10, 31), a.date)
+        assertEquals(2199.0, a.charges, 0.0); assertEquals(2000.0, a.emi, 0.0); assertEquals(4199.0, a.total, 0.0) // full usage, payments not netted
         val f = nextBill(federal, e, loans, today, zone)!!
         assertEquals(LocalDate.of(2026, 11, 21), f.date)
         assertEquals(700.0, f.charges, 0.0); assertEquals(0.0, f.emi, 0.0)
