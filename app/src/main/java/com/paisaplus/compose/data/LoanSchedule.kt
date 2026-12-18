@@ -44,15 +44,19 @@ fun LoanEntity.withSchedule(rows: List<ScheduleRow>, zone: ZoneId = ZoneId.syste
     return copy(schedule = encodeSchedule(rows), tenure = rows.size, paid = rows.count { it.due < next }, principal = rows.first().closing + rows.first().principal)
 }
 
-/** Loans with a schedule whose next installments have a matching debit in the ledger, moved past them. Without this, a bank-debited loan's position never advances. */
+/**
+ * Loans whose next installments have a matching debit in the ledger, moved past them. Without this, a bank-debited loan's
+ * position never advances, and auto-post adds the installment again next to the bank alert's entry.
+ * Without a schedule, the installment is due on [LoanEntity.nextDue].
+ */
 fun ledgerPaid(loans: List<LoanEntity>, accounts: List<AccountEntity>, expenses: List<ExpenseEntity>, zone: ZoneId, aliases: List<com.paisaplus.compose.messages.PayeeAliasEntity> = emptyList()): List<LoanEntity> =
-    loans.filter { it.schedule.isNotBlank() && !it.charged }.mapNotNull { l ->
+    loans.filter { !it.charged }.mapNotNull { l ->
         val acc = accounts.firstOrNull { it.name.equals(l.account, true) }?.id
         val debits = installmentsOf(l, expenses, acc, aliases)
         var cur = l
-        while (true) {
-            val row = cur.rows.getOrNull(cur.paid) ?: break
-            val lo = row.due.minusDays(5).atStartOfDay(zone).toInstant().toEpochMilli(); val hi = row.due.plusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+        while (!cur.closed) {
+            val due = if (cur.schedule.isBlank()) Instant.ofEpochMilli(cur.nextDue).atZone(zone).toLocalDate() else cur.rows.getOrNull(cur.paid)?.due ?: break
+            val lo = due.minusDays(5).atStartOfDay(zone).toInstant().toEpochMilli(); val hi = due.plusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
             if (debits.none { it.time in lo until hi }) break
             cur = cur.afterInstallment(zone)
         }

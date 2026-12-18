@@ -1,4 +1,13 @@
 # Changelog
+## Unreleased
+
+- Brand logos on transactions: bundled vector marks for common shops, apps and banks (Swiggy, Zomato, Zepto, Amazon, Google Play, ICICI, SBI and more) on their brand colour; other payees keep the category icon
+- Credit card tiles read plainly: "You owe", "Pay by", "Next bill (estimate)", "Last bill · paid ✓", "EMIs still to pay" and "Can still spend X of Y"; EMIs already on the card count their principal
+- Name suggestions match as you type: word starts ("lu gr" → Lulu Group), letters in order ("amzn" → Amazon) and parts of a name, also in the payee Rename or merge dialog
+- A loan EMI already saved from its bank alert is no longer posted again by the loan's auto-post (loans without a repayment schedule too)
+- Recurring rules post when their time comes, not at the start of the day
+- Transfers show "From → To" in every list; a transfer has the same Paid with picker as a transaction
+
 ## 0.11.0-beta1
 
 - Every credit card gets a bill: this cycle's full usage plus one month of EMI, with the statement day defaulting to month end and a payment due day you can set

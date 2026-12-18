@@ -48,6 +48,16 @@ class LoanScheduleTest {
         assertEquals(at(LocalDate.of(2027, 1, 5)), moved.nextDue)
     }
 
+    @Test fun aBankAlertForALoanWithoutScheduleStopsAutoPostAddingItAgain() {
+        val personal = LoanEntity(6, "ICICI Personal Loan 25863", LoanKind.LOAN, "ICICI Bank", 4_401.0, 36, 3, 0.0, at(LocalDate.of(2026, 12, 5)), autoPost = true, dueDay = 5)
+        val alert = ExpenseEntity(name = "ICICI Personal Loan EMI", amount = 4_401.0, time = at(LocalDate.of(2026, 12, 5)) + 8 * 3_600_000L, type = TransactionType.EXPENSE, accountId = 3, categoryId = 6)
+        val moved = ledgerPaid(listOf(personal), listOf(bank), listOf(alert), zone).single()
+        assertEquals(4, moved.paid)
+        assertEquals(at(LocalDate.of(2027, 1, 5)), moved.nextDue)
+        assertTrue(dueLoans(listOf(moved), LocalDate.of(2026, 12, 5).atTime(9, 0), zone).first.isEmpty())
+        assertEquals(0, ledgerPaid(listOf(personal), listOf(bank), emptyList(), zone).size)
+    }
+
     @Test fun autoPostUsesTheScheduledAmount() {
         val last = bike.copy(paid = 47, nextDue = at(LocalDate.of(2029, 3, 5)), autoPost = true)
         val (rows, _) = dueLoans(listOf(last), LocalDateTime.of(2029, 3, 5, 12, 0), zone)

@@ -165,7 +165,7 @@ fun AccountDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onAdd: (
                 stickyHeader(key = "h$day") { DayHeader(day, list, inset = 4.dp) }
                 itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
                     Box(Modifier.segmented(i, list.size).clickable { onOpenTx(e.id) }) {
-                        TransactionRow(e, d.categoryById[e.categoryId], null)
+                        TransactionRow(e, d.categoryById[e.categoryId], null, transfer = d.transferEnds(e))
                     }
                 }
             }
@@ -240,7 +240,7 @@ private fun GroupDetail(vm: AppViewModel, d: AppData, g: CardGroup, hidden: Bool
                         else -> { { BadgeText(acc.last4Label()) } }
                     }
                     Box(Modifier.segmented(i, list.size).clickable { onOpenTx(e.id) }) {
-                        TransactionRow(e, d.categoryById[e.categoryId], null, badge = badge)
+                        TransactionRow(e, d.categoryById[e.categoryId], null, badge = badge, transfer = d.transferEnds(e))
                     }
                 }
             }

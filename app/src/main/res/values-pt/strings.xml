@@ -289,8 +289,9 @@
     <string name="total_outstanding_2">", total da dívida "</string>
     <string name="balance_2">", saldo "</string>
     <string name="available_x_of_x">, livre %1$s de %2$s</string>
-    <string name="owed_x_emi_x">Devendo %1$s + Parcelas %2$s</string>
-    <string name="available_x_of_x_2">Livre %1$s de %2$s</string>
+    <string name="can_spend_x_of_x">Ainda pode gastar %1$s de %2$s</string>
+    <string name="emis_left">Parcelas a pagar</string>
+    <string name="last_bill_paid">Última fatura · paga ✓</string>
     <string name="shared_with_x">" · rachado com %1$s"</string>
     <string name="amount_hidden">Grana escondida</string>
     <string name="income_x">Entrada %1$s</string>
@@ -772,8 +773,8 @@
     <string name="from_sms">From SMS</string>
     <string name="entered_by_you">Entered by you</string>
     <string name="estimate_breakdown">Charges so far + upcoming EMI</string>
-    <string name="bill_x_due_on_x">Bill %1$s · due %2$s</string>
-    <string name="est_bill_x_on_x">Est. bill %1$s · %2$s</string>
+    <string name="pay_by_x">Pagar até %1$s</string>
+    <string name="next_bill_x_estimate">Próxima fatura · %1$s (estimativa)</string>
     <string name="add_purchase_to_card">Adicionar a compra ao cartão</string>
     <string name="add_purchase_to_card_hint">Registra o principal como uma cobrança hoje, para o cartão bater com o banco</string>
     <string name="overdue_title_x">Pagamento atrasado: %1$s</string>

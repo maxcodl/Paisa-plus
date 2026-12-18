@@ -335,7 +335,7 @@ fun SearchScreen(vm: AppViewModel, onBack: (() -> Unit)?, outer: PaddingValues, 
                 stickyHeader(key = "h$day") { com.paisaplus.compose.ui.transactions.DayHeader(day, list) }
                 itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
                     Box(Modifier.padding(horizontal = 16.dp).segmented(i, list.size).clickable { onOpen(e.id) }) {
-                        TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name)
+                        TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name, transfer = d.transferEnds(e))
                     }
                 }
             }

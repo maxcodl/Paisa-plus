@@ -171,19 +171,7 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
             OutlinedTextField(note, { note = it }, label = { Text(str(R.string.note_optional)) }, minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
             // Payment method (optional): tap the chosen one again to clear it.
             // Only for money going out; income keeps what it has stored (a transfer's other side names its banking app).
-            if (type == TransactionType.EXPENSE) {
-                Text(str(R.string.paid_with), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val methods = PaymentMethod.entries.map { it.name }
-                AppChips(methods, methods, method, d.expenses.map { it.method }, { if (method != it) upiApp = ""; method = it }, str(R.string.custom_type)) { n -> PaymentMethod.entries.firstOrNull { it.name == n }?.label ?: n }
-                if (method == PaymentMethod.UPI.name) {
-                    val prefs by vm.messagePrefs.collectAsStateWithLifecycle()
-                    val apps = com.paisaplus.compose.messages.AutoAdd.upiChipApps(prefs.apps, upiApp.ifEmpty { original?.upiApp })
-                    AppChips(apps.map { it.name }, UpiApp.entries.map { it.name } + BankApp.entries.map { it.name }, upiApp, d.expenses.map { it.upiApp }, { upiApp = it }) { n -> UpiApp.entries.firstOrNull { it.name == n }?.display ?: n }
-                }
-                if (method == PaymentMethod.BANK_APP.name) {
-                    AppChips(BankApp.entries.map { it.name }, UpiApp.entries.map { it.name } + BankApp.entries.map { it.name }, upiApp, d.expenses.map { it.upiApp }, { upiApp = it }) { n -> BankApp.entries.firstOrNull { it.name == n }?.display ?: n }
-                }
-            }
+            if (type == TransactionType.EXPENSE) PaidWith(vm, method, upiApp, original?.upiApp, { if (method != it) upiApp = ""; method = it }, { upiApp = it })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickDate = true }, Modifier.weight(1f)) {
                     Icon(Icons.Rounded.CalendarMonth, null, Modifier.padding(end = 8.dp)); Text(dt.format(dayFmt))
@@ -284,6 +272,24 @@ fun TransactionEditScreen(vm: AppViewModel, id: Long, initialType: TransactionTy
 
 
 private const val ADD_APP = "\u0000add"
+
+/** "Paid with": payment type (built-in or your own), then the UPI or banking app (built-in or your own) for UPI / Bank app. */
+@Composable
+internal fun PaidWith(vm: AppViewModel, method: String, upiApp: String, savedApp: String?, onMethod: (String) -> Unit, onApp: (String) -> Unit) {
+    val d by vm.data.collectAsStateWithLifecycle()
+    Text(str(R.string.paid_with), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val methods = PaymentMethod.entries.map { it.name }
+    AppChips(methods, methods, method, d.expenses.map { it.method }, onMethod, str(R.string.custom_type)) { n -> PaymentMethod.entries.firstOrNull { it.name == n }?.label ?: n }
+    val known = UpiApp.entries.map { it.name } + BankApp.entries.map { it.name }
+    if (method == PaymentMethod.UPI.name) {
+        val prefs by vm.messagePrefs.collectAsStateWithLifecycle()
+        val apps = com.paisaplus.compose.messages.AutoAdd.upiChipApps(prefs.apps, upiApp.ifEmpty { savedApp })
+        AppChips(apps.map { it.name }, known, upiApp, d.expenses.map { it.upiApp }, onApp) { n -> UpiApp.entries.firstOrNull { it.name == n }?.display ?: n }
+    }
+    if (method == PaymentMethod.BANK_APP.name) {
+        AppChips(BankApp.entries.map { it.name }, known, upiApp, d.expenses.map { it.upiApp }, onApp) { n -> BankApp.entries.firstOrNull { it.name == n }?.display ?: n }
+    }
+}
 
 /** App chips plus your own: any name you typed before, and a "+" to type a new one. A custom app is stored as its name. */
 @Composable

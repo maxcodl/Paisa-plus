@@ -91,9 +91,11 @@ class RecurringAdvanceTest {
 
     @Test fun postsEachOccurrenceThenAdvances() {
         val (rows, rules) = dueRecurring(listOf(rule(Frequency.MONTHLY, at(2027, 1, 31, 9), dueDay = 31)), at(2027, 3, 31, 8), zone)
-        assertEquals(listOf(at(2027, 1, 31, 9), at(2027, 2, 28, 9), at(2027, 3, 31, 9)), rows.map { it.time.ldt() })
-        assertEquals(at(2027, 4, 30, 9), rules.single().next.ldt())
+        // Mar 31 9:00 hasn't come yet at 8:00, so it waits.
+        assertEquals(listOf(at(2027, 1, 31, 9), at(2027, 2, 28, 9)), rows.map { it.time.ldt() })
+        assertEquals(at(2027, 3, 31, 9), rules.single().next.ldt())
         assertEquals(0, dueRecurring(rules, at(2027, 3, 31, 8), zone).first.size)
+        assertEquals(1, dueRecurring(rules, at(2027, 3, 31, 9), zone).first.size)
     }
 
     @Test fun guardCapsAt60() {

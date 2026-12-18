@@ -331,7 +331,7 @@ private fun Dashboard(d: AppData, skip: Set<Long>, name: String, words: HomeWord
             list.forEachIndexed { i, e ->
                 item(key = e.id) {
                     Box(Modifier.segmented(i, list.size).clickable { nav.openPayee(e) }) {
-                        TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name)
+                        TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name, transfer = d.transferEnds(e))
                     }
                 }
             }

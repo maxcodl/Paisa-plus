@@ -146,7 +146,7 @@ fun PayeeScreen(vm: AppViewModel, txId: Long, onBack: () -> Unit, onOpenTx: (Lon
                                 onLongClick = { selected = if (on) selected - e.id else selected + e.id },
                             ),
                     ) {
-                        TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name)
+                        TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name, transfer = d.transferEnds(e))
                     }
                 }
             }
@@ -193,7 +193,9 @@ fun PayeeScreen(vm: AppViewModel, txId: Long, onBack: () -> Unit, onOpenTx: (Lon
             title = { Text(str(R.string.rename_or_merge)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(to, { to = it }, label = { Text(str(R.string.name)) }, singleLine = true)
+                    // Suggests existing payees, so merging doesn't need the exact spelling.
+                    val names by vm.names.collectAsStateWithLifecycle()
+                    com.paisaplus.compose.ui.components.NameField(to, { to = it }, str(R.string.name), names.filterNot { it.equals(name.trim(), ignoreCase = true) })
                     Text(
                         if (merge > 0) str(R.string.merge_into_x, to.trim(), plural(R.plurals.transactions_count, merge))
                         else str(R.string.renames_x, plural(R.plurals.transactions_count, txs.size)),

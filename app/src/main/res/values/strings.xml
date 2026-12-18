@@ -290,8 +290,9 @@
     <string name="total_outstanding_2">", total outstanding "</string>
     <string name="balance_2">", balance "</string>
     <string name="available_x_of_x">, available %1$s of %2$s</string>
-    <string name="owed_x_emi_x">Owed %1$s + EMI %2$s</string>
-    <string name="available_x_of_x_2">Available %1$s of %2$s</string>
+    <string name="can_spend_x_of_x">Can still spend %1$s of %2$s</string>
+    <string name="emis_left">EMIs still to pay</string>
+    <string name="last_bill_paid">Last bill · paid ✓</string>
     <string name="shared_with_x">" · shared with %1$s"</string>
     <string name="amount_hidden">Amount hidden</string>
     <string name="income_x">Income %1$s</string>
@@ -822,8 +823,8 @@
     <string name="from_sms">From SMS</string>
     <string name="entered_by_you">Entered by you</string>
     <string name="estimate_breakdown">Charges so far + upcoming EMI</string>
-    <string name="bill_x_due_on_x">Bill %1$s · due %2$s</string>
-    <string name="est_bill_x_on_x">Est. bill %1$s · %2$s</string>
+    <string name="pay_by_x">Pay by %1$s</string>
+    <string name="next_bill_x_estimate">Next bill · %1$s (estimate)</string>
     <string name="overdue_title_x">Payment overdue: %1$s</string>
     <string name="overdue_text_x_on_x">₹%1$s was due %2$s and looks unpaid</string>
     <string name="mark_installment_paid">Mark this month as paid</string>

@@ -492,7 +492,7 @@ fun LoanDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onOpenTx: (
             itemsIndexed(history, key = { _, e -> e.id }) { i, e ->
                 Box(Modifier.segmented(i, history.size).clickable { onOpenTx(e.id) }) {
                     TransactionRow(
-                        e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name, showDate = true,
+                        e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name, showDate = true, transfer = d.transferEnds(e),
                         badge = if (e.type == TransactionType.INCOME) { { Text(str(R.string.likely_card_bill), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant) } } else null,
                     )
                 }

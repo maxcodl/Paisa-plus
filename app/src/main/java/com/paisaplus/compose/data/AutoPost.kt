@@ -84,9 +84,12 @@ fun dueLoans(loans: List<LoanEntity>, now: LocalDateTime, zone: ZoneId): Pair<Li
     return rows to changed
 }
 
-/** recurring_service.dart applyDue: every occurrence due by end of today; returns rows + advanced rules. */
+/**
+ * Every occurrence whose time has come; returns rows + advanced rules. Not by end of today: a 7:49 PM rent must not
+ * leave the balance that morning, before it is paid.
+ */
 fun dueRecurring(rules: List<RecurringRuleEntity>, now: LocalDateTime, zone: ZoneId): Pair<List<StatementRow>, List<RecurringRuleEntity>> {
-    val end = endOfToday(now)
+    val end = now
     val rows = mutableListOf<StatementRow>()
     val changed = mutableListOf<RecurringRuleEntity>()
     for (start in rules) {

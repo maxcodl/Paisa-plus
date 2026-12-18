@@ -147,7 +147,7 @@ private fun RecentlyDeletedSheet(vm: AppViewModel, d: AppData, onDismiss: () -> 
             items(items, key = { it.id }) { del ->
                 val e = del.toExpense()
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name) }
+                    Box(Modifier.weight(1f)) { TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name, transfer = d.transferEnds(e)) }
                     TextButton(onClick = { vm.restore(del.id) }, Modifier.padding(end = 8.dp)) { Text(str(R.string.restore)) }
                 }
             }
@@ -210,7 +210,7 @@ private fun TxRow(e: ExpenseEntity, d: AppData, vm: AppViewModel, onOpen: () -> 
     var menu by remember { mutableStateOf(false) }
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(modifier.pressScale(src, 0.985f).combinedClickable(src, androidx.compose.foundation.LocalIndication.current, onClick = onOpen, onLongClick = { menu = true })) {
-        TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name)
+        TransactionRow(e, d.categoryById[e.categoryId], d.accountById[e.accountId]?.name, transfer = remember(e, d) { d.transferEnds(e) })
         DropdownMenu(menu, { menu = false }, Modifier.align(Alignment.CenterEnd)) {
             DropdownMenuItem(
                 text = { Text(str(R.string.delete)) },

@@ -69,8 +69,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-data class AccountRow(val account: AccountEntity, val credit: CreditUsage?, val emiRemaining: Double, val nextBill: NextBill? = null, val emiIncluded: Double = 0.0) {
-    // emiIncluded: remaining installments of EMIs whose purchase is already a charge on the card (inside [owed], not added on top).
+data class AccountRow(val account: AccountEntity, val credit: CreditUsage?, val emiRemaining: Double, val nextBill: NextBill? = null, val emiIncluded: Double = 0.0, val lastBill: com.paisaplus.compose.data.StatementEntity? = null) {
+    // emiIncluded: principal still owed on EMIs whose purchase is already a charge on the card (inside [owed], not added on top).
+    // lastBill: newest paid statement, shown as "paid" until a while after its due date.
     /** Credit only: charges − payments, incl. installments already posted. */
     val owed get() = -account.amount
     val totalOutstanding get() = owed + emiRemaining
@@ -88,6 +89,33 @@ data class AppData(
     val accountById = accounts.associate { it.account.id to it.account }
     val categoryById = categories.associateBy { it.id }
     val balance get() = accounts.sumOf { it.account.amount }
+    private val transferCats by lazy { transferIds(categories) }
+
+    /**
+     * Transfer legs paired up: out-leg with in-leg on another account, same amount, within 3 days. Closest pairs are
+     * taken first and each leg is used once, so two same-amount transfers minutes apart don't both claim one leg.
+     */
+    private val transferPairs: Map<Long, ExpenseEntity> by lazy {
+        val legs = expenses.filter { it.categoryId in transferCats }
+        val outs = legs.filter { it.type == TransactionType.EXPENSE }
+        val ins = legs.filter { it.type != TransactionType.EXPENSE }
+        val candidates = outs.flatMap { o -> ins.filter { i -> i.accountId != o.accountId && kotlin.math.abs(i.amount - o.amount) < 0.005 && kotlin.math.abs(i.time - o.time) <= 3 * 86_400_000L }.map { o to it } }
+            .sortedBy { (o, i) -> kotlin.math.abs(o.time - i.time) }
+        val m = HashMap<Long, ExpenseEntity>()
+        for ((o, i) in candidates) if (o.id !in m && i.id !in m) { m[o.id] = i; m[i.id] = o }
+        m
+    }
+
+    /** The other leg of transfer [e], if one is found. */
+    fun transferLeg(e: ExpenseEntity): ExpenseEntity? = transferPairs[e.id]
+
+    /** (from, to) account names of transfer [e], or null if it isn't one. The other end falls back to the saved name. */
+    fun transferEnds(e: ExpenseEntity): Pair<String, String>? {
+        if (e.categoryId !in transferCats) return null
+        val mine = accountById[e.accountId]?.name.orEmpty()
+        val other = transferLeg(e)?.let { accountById[it.accountId]?.name } ?: e.name
+        return if (e.type == TransactionType.EXPENSE) mine to other else other to mine
+    }
 }
 
 data class DebtRow(val debt: DebtEntity, val payments: List<DebtTransactionEntity>) {
@@ -191,7 +219,8 @@ class AppViewModel @Inject constructor(
             accounts = a.map { acc ->
                 val emi = l.filter { it.kind == LoanKind.EMI && !it.charged && it.account.equals(acc.name, ignoreCase = true) }.sumOf { it.owedOnCard }
                 AccountRow(acc, creditUsage(acc, a, l), emi, nextBill(acc, e, l, today, ZoneId.systemDefault(), st, a),
-                    l.filter { it.kind == LoanKind.EMI && it.charged && !it.closed && it.account.equals(acc.name, ignoreCase = true) }.sumOf { it.remaining })
+                    l.filter { it.kind == LoanKind.EMI && it.charged && !it.closed && it.account.equals(acc.name, ignoreCase = true) }.sumOf { it.owedOnCard },
+                    st.filter { it.accountId == acc.id && it.paid }.maxByOrNull { it.statementDate })
             },
             categories = c,
             expenses = e,
@@ -336,15 +365,17 @@ class AppViewModel @Inject constructor(
 
     /**
      * Money between two of your accounts, or a card bill payment: an expense on [fromId] and an income on [toId], both in
-     * the Transfer category (made if missing). [bankApp]: the banking app it was paid from (a [BankApp] name), if any.
+     * the Transfer category (made if missing). [method]: how it was paid (a PaymentMethod name or your own type), if set;
+     * [bankApp]: the UPI or banking app (built-in name or your own), kept only for UPI / Bank app.
      */
-    fun saveTransfer(fromId: Long, toId: Long, amount: Double, time: Long, bankApp: String?) = viewModelScope.launch {
+    fun saveTransfer(fromId: Long, toId: Long, amount: Double, time: Long, method: String?, bankApp: String?) = viewModelScope.launch {
         val accs = data.value.accountById
         val from = accs[fromId] ?: return@launch
         val to = accs[toId] ?: return@launch
         if (fromId == toId || amount <= 0) return@launch
         val cat = transferCategory()
-        val method = if (bankApp != null) com.paisaplus.compose.data.PaymentMethod.BANK_APP.name else null
+        val withApp = method == com.paisaplus.compose.data.PaymentMethod.UPI.name || method == com.paisaplus.compose.data.PaymentMethod.BANK_APP.name
+        val bankApp = bankApp.takeIf { withApp }
         db.withTransaction {
             expenses.add(ExpenseEntity(name = to.name, amount = amount, time = time, type = TransactionType.EXPENSE, accountId = fromId, categoryId = cat, method = method, upiApp = bankApp))
             expenses.add(ExpenseEntity(name = from.name, amount = amount, time = time, type = TransactionType.INCOME, accountId = toId, categoryId = cat, method = method, upiApp = bankApp))
@@ -375,8 +406,9 @@ class AppViewModel @Inject constructor(
         val expenseSide = e.type == TransactionType.EXPENSE
         val leg = transferLegOf(e, otherId)
         db.withTransaction {
-            expenses.update(e.copy(categoryId = cat))
-            if (leg != null) expenses.update(leg.copy(categoryId = cat))
+            // Each leg is named after the other account, as saveTransfer does, so a bank-SMS name like "ICICI Bank" doesn't stick.
+            expenses.update(e.copy(categoryId = cat, name = other.name))
+            if (leg != null) expenses.update(leg.copy(categoryId = cat, name = mine.name))
             else expenses.add(ExpenseEntity(
                 name = mine.name, // the other side is named after the account it came from / went to
                 amount = e.amount, time = e.time, type = if (expenseSide) TransactionType.INCOME else TransactionType.EXPENSE,

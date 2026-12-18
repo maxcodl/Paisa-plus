@@ -133,7 +133,7 @@ fun PaymentsInboxScreen(app: AppViewModel, onBack: () -> Unit, onOpenTx: (Long) 
                 items(untagged, key = { it.id }) { e ->
                     TintCard(Modifier.fillMaxWidth()) {
                         Column {
-                            TransactionRow(e, d.categoryById[e.categoryId], accounts.firstOrNull { it.id == e.accountId }?.name, Modifier.clickable { onOpenTx(e.id) })
+                            TransactionRow(e, d.categoryById[e.categoryId], accounts.firstOrNull { it.id == e.accountId }?.name, Modifier.clickable { onOpenTx(e.id) }, transfer = d.transferEnds(e))
                             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     listOfNotNull(

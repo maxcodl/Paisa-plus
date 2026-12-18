@@ -57,7 +57,8 @@ fun TransferScreen(vm: AppViewModel, initialTo: Long, initialAmount: String = ""
     var amount by rememberSaveable { mutableStateOf(initialAmount) }
     var fromId by rememberSaveable { mutableLongStateOf(-1L) }
     var toId by rememberSaveable { mutableLongStateOf(-1L) }
-    var app by rememberSaveable { mutableStateOf("") } // "" = not set
+    var method by rememberSaveable { mutableStateOf("") } // "" = not set
+    var app by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(d.loading, d.accounts.size) {
         if (toId == -1L) toId = d.accounts.firstOrNull { it.account.id == initialTo }?.account?.id
             ?: d.accounts.firstOrNull { it.account.cardType == CardType.CREDIT }?.account?.id ?: -1L
@@ -76,7 +77,7 @@ fun TransferScreen(vm: AppViewModel, initialTo: Long, initialAmount: String = ""
         },
         bottomBar = {
             Button(
-                onClick = { vm.saveTransfer(fromId, toId, value!!, System.currentTimeMillis(), app.ifEmpty { null }); onDone() },
+                onClick = { vm.saveTransfer(fromId, toId, value!!, System.currentTimeMillis(), method.ifEmpty { null }, app.ifEmpty { null }); onDone() },
                 enabled = valid,
                 modifier = Modifier.fillMaxWidth().padding(16.dp).imePadding(),
             ) { Text(str(R.string.save), Modifier.padding(vertical = 6.dp)) }
@@ -93,9 +94,8 @@ fun TransferScreen(vm: AppViewModel, initialTo: Long, initialAmount: String = ""
             AccountChips(d.accounts.map { it.account }, fromId, disabled = toId) { fromId = it }
             SectionTitle(str(R.string.to_account))
             AccountChips(d.accounts.map { it.account }, toId, disabled = fromId) { toId = it }
-            // The banking app it was paid from (optional): tap the chosen one again to clear it.
-            Text(str(R.string.paid_with_bank_app), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ChoiceChips(BankApp.entries.map { it.name }, app, { n -> BankApp.valueOf(n).display }, { app = if (app == it) "" else it }, contentPadding = PaddingValues(0.dp))
+            // How it was paid (optional): same picker as a transaction, so UPI apps and your own apps/types are there too.
+            PaidWith(vm, method, app, null, { if (method != it) app = ""; method = it }, { app = it })
         }
     }
 }

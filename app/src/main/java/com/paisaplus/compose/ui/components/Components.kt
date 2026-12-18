@@ -400,16 +400,18 @@ fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier, a
 }
 
 @Composable
-fun TransactionRow(e: ExpenseEntity, category: CategoryEntity?, accountName: String?, modifier: Modifier = Modifier, badge: (@Composable () -> Unit)? = null, showDate: Boolean = false) {
+fun TransactionRow(e: ExpenseEntity, category: CategoryEntity?, accountName: String?, modifier: Modifier = Modifier, badge: (@Composable () -> Unit)? = null, showDate: Boolean = false, transfer: Pair<String, String>? = null) {
+    // A transfer leg reads "From → To" whichever side it is, so both legs of one transfer look the same.
+    val transferTitle = transfer?.let { (from, to) -> "$from → $to" }
     Row(modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconBadge(paisaIcon(category?.icon ?: MDI_TAG), category?.let { Color(it.color) }, size = 52.dp, autoHue = true, shape = MaterialTheme.shapes.large)
+        MerchantLogo(e.name, 52.dp) { IconBadge(paisaIcon(category?.icon ?: MDI_TAG), category?.let { Color(it.color) }, size = 52.dp, autoHue = true, shape = MaterialTheme.shapes.large) }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(e.name.ifBlank { category?.name ?: str(R.string.transaction) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(transferTitle ?: e.name.ifBlank { category?.name ?: str(R.string.transaction) }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             // Imported rows carry a date only (midnight); a "12:00 AM" on each of them is noise.
             val at = java.time.Instant.ofEpochMilli(e.time).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
             val day = if (showDate) java.time.Instant.ofEpochMilli(e.time).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(com.paisaplus.compose.ui.dayFmt) else null
-            val meta = listOfNotNull(day, at.takeIf { it != java.time.LocalTime.MIDNIGHT }?.format(timeFmt), accountName, e.methodLabel())
+            val meta = listOfNotNull(day, at.takeIf { it != java.time.LocalTime.MIDNIGHT }?.format(timeFmt), accountName.takeIf { transferTitle == null }, e.methodLabel())
                 .joinToString(" • ").ifEmpty { if (category == null) str(R.string.no_category_or_account) else null }
             if (meta != null) Text(
                 meta,

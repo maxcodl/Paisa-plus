@@ -88,12 +88,17 @@ fun AccountHeroCard(row: AccountRow, hidden: Boolean, modifier: Modifier = Modif
                 else Icon(a.cardType.icon, null, tint = fg.copy(alpha = 0.9f), modifier = Modifier.size(28.dp))
             }
             Column(Modifier.padding(vertical = 12.dp)) {
-            Text(if (credit) str(R.string.total_outstanding) else str(R.string.balance), style = MaterialTheme.typography.labelLarge, color = fg.copy(alpha = 0.75f))
+            Text(if (credit) str(R.string.you_owe) else str(R.string.balance), style = MaterialTheme.typography.labelLarge, color = fg.copy(alpha = 0.75f))
             AmountText(owed, style = MaterialTheme.typography.headlineLargeEmphasized, color = fg, hidden = hidden)
-            // An EMI whose purchase is already on the card sits inside what's owed: show it on the EMI side, like the other cards (the total is unchanged).
-            val emi = row.emiRemaining + row.emiIncluded
-            if (credit && emi > 0) OwedEmi(row.owed - row.emiIncluded, emi, hidden, fg)
-            row.nextBill?.takeIf { credit }?.let { BillLine(it, hidden, fg) }
+            if (credit) {
+                val bill = row.nextBill
+                // The bill just paid stays visible until a week past its due date, so "nothing due" reads as settled, not unknown.
+                val paid = row.lastBill?.takeIf { bill?.actual != true && it.dueDate >= System.currentTimeMillis() - 7 * 86_400_000L }
+                if (paid != null) InfoRow(str(R.string.last_bill_paid), moneyOrHidden(paid.total, hidden), fg)
+                bill?.let { BillRow(it, hidden, fg) }
+                val emi = row.emiRemaining + row.emiIncluded
+                if (emi > 0) InfoRow(str(R.string.emis_left), moneyOrHidden(emi, hidden), fg)
+            }
             if (u != null) LimitBar(u.used, u.available, u.limit, hidden, fg, u.shared.takeIf { it.isNotEmpty() }?.let { s -> str(R.string.shared_with_x, s.joinToString { it.name }) } ?: "")
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -136,19 +141,22 @@ private fun HeroFrame(bg: Color, fg: Color, spoken: String, modifier: Modifier, 
 fun AccountEntity.last4Label() = number.takeLast(4).ifBlank { null }?.let { "•••• $it" } ?: name
 
 /** A joint card (limitGroup): combined outstanding, owed + EMI, available of the shared limit, and its cards. */
+/** A bank bill reads "Pay by <due>"; the app's own estimate says so and shows "≈". */
 @Composable
-fun BillLine(b: com.paisaplus.compose.data.NextBill, hidden: Boolean, fg: Color) = Text(
-    str(if (b.actual) R.string.bill_x_due_on_x else R.string.est_bill_x_on_x, moneyOrHidden(b.total.coerceAtLeast(0.0), hidden), (b.due ?: b.date).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))),
-    // A chip on the card: the bill is the one thing to act on.
-    Modifier.padding(top = 10.dp).clip(CircleShape).background(fg.copy(alpha = 0.16f)).padding(horizontal = 12.dp, vertical = 5.dp),
-    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
-)
+fun BillRow(b: com.paisaplus.compose.data.NextBill, hidden: Boolean, fg: Color) {
+    val day = (b.due ?: b.date).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+    val amount = moneyOrHidden(b.total.coerceAtLeast(0.0), hidden)
+    if (b.actual) InfoRow(str(R.string.pay_by_x, day), amount, fg, bold = true)
+    else InfoRow(str(R.string.next_bill_x_estimate, day), "≈ $amount", fg)
+}
 
+/** One fact on the card: label left, amount right. */
 @Composable
-private fun OwedEmi(owed: Double, emi: Double, hidden: Boolean, fg: Color) = Text(
-    str(R.string.owed_x_emi_x, moneyOrHidden(owed, hidden), moneyOrHidden(emi, hidden)),
-    style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-)
+private fun InfoRow(label: String, value: String, fg: Color, bold: Boolean = false) = Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Spacer(Modifier.width(8.dp))
+    Text(value, style = MaterialTheme.typography.labelLarge, fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, color = fg, maxLines = 1)
+}
 
 /** Limit used as a bar, "available of limit" under it. */
 @Composable
@@ -157,7 +165,7 @@ private fun LimitBar(used: Double, available: Double, limit: Double, hidden: Boo
         if (!hidden) Box(Modifier.fillMaxWidth((used / limit).toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(fg))
     }
     Text(
-        str(R.string.available_x_of_x_2, moneyOrHidden(available, hidden), money(limit)) + extra, Modifier.padding(top = 6.dp),
+        str(R.string.can_spend_x_of_x, moneyOrHidden(available, hidden), money(limit)) + extra, Modifier.padding(top = 6.dp),
         style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
@@ -175,10 +183,10 @@ fun GroupHeroCard(g: CardGroup, hidden: Boolean, modifier: Modifier = Modifier, 
             Icon(CardType.CREDIT.icon, null, tint = fg.copy(alpha = 0.9f), modifier = Modifier.size(28.dp))
         }
         Column(Modifier.padding(vertical = 12.dp)) {
-            Text(str(R.string.total_outstanding), style = MaterialTheme.typography.labelLarge, color = fg.copy(alpha = 0.75f))
+            Text(str(R.string.you_owe), style = MaterialTheme.typography.labelLarge, color = fg.copy(alpha = 0.75f))
             AmountText(u.used, style = MaterialTheme.typography.headlineLargeEmphasized, color = fg, hidden = hidden)
-            if (u.emi > 0) OwedEmi(u.owed, u.emi, hidden, fg)
-            bill?.let { BillLine(it, hidden, fg) }
+            bill?.let { BillRow(it, hidden, fg) }
+            if (u.emi > 0) InfoRow(str(R.string.emis_left), moneyOrHidden(u.emi, hidden), fg)
             LimitBar(u.used, u.available, u.limit, hidden, fg)
         }
         // Each card of the group: its network logo (when known) and last 4.
