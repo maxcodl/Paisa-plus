@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -62,6 +64,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -109,11 +114,13 @@ fun AmountText(
     type: TransactionType? = null,
     signed: Boolean = false,
     hidden: Boolean = false,
+    animate: Boolean = false,
 ) {
+    val shown = if (animate && !hidden) countedAmount(value) else value
     val text = when {
         hidden -> "••••••"
-        signed && type != null -> (if (type == TransactionType.INCOME) "+" else "−") + money(kotlin.math.abs(value))
-        else -> money(value)
+        signed && type != null -> (if (type == TransactionType.INCOME) "+" else "−") + money(kotlin.math.abs(shown))
+        else -> money(shown)
     }
     val spoken = when {
         hidden -> str(R.string.amount_hidden)
@@ -179,28 +186,57 @@ fun NetworkBadge(n: CardNetwork, tint: Color = MaterialTheme.colorScheme.primary
 fun WrapText(text: String, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current, color: Color = LocalContentColor.current) =
     Text(text, modifier, color = color, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
 
-/** Pill segmented control: filled pill on the selected segment. */
+/**
+ * [target], counted to: up from zero when first shown, then from the old value to each new one. Kept in Double and
+ * landing exactly on [target], so paise are never off once it settles.
+ */
+@Composable
+fun countedAmount(target: Double): Double {
+    var from by remember { mutableDoubleStateOf(0.0) }
+    var to by remember { mutableDoubleStateOf(target) }
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(target) {
+        from += (to - from) * progress.value
+        to = target
+        progress.snapTo(0f)
+        progress.animateTo(1f, androidx.compose.animation.core.tween(700, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    return if (progress.value >= 1f) to else from + (to - from) * progress.value
+}
+
+/** Pill segmented control: one filled pill that slides (and stretches a little) to the selected segment. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> SegmentedTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier, glass: com.paisaplus.compose.ui.theme.Glass? = LocalGlass.current) {
     val c = MaterialTheme.colorScheme
     val p = LocalPaisaColors.current
     val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val index = options.indexOf(selected).coerceAtLeast(0)
+    // Leading edge springs faster than the trailing one, so the pill stretches toward the new tab, then settles.
+    val lead = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val trail = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val left by androidx.compose.animation.core.animateFloatAsState(index.toFloat(), trail, label = "pillLeft")
+    val leftFast by androidx.compose.animation.core.animateFloatAsState(index.toFloat(), lead, label = "pillLeftFast")
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
         modifier = modifier.fillMaxWidth().then(if (glass != null) Modifier.glass(glass, CircleShape, c.surfaceContainer, alpha = 0.4f) else Modifier),
     ) {
-        Row(Modifier.padding(4.dp).selectableGroup()) {
-            options.forEach { o ->
-                val on = o == selected
-                val bg by animateColorAsState(if (on) p.fixedDim else Color.Transparent, spec)
-                val fg by animateColorAsState(if (on) p.onFixed else c.onSurfaceVariant, spec)
-                Box(
-                    Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(bg)
-                        .selectable(on, role = Role.Tab) { onSelect(o) }.padding(horizontal = 8.dp),
-                    Alignment.Center,
-                ) { Text(label(o), color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(4.dp)) {
+            val w = maxWidth / options.size.coerceAtLeast(1)
+            val start = minOf(left, leftFast)
+            val end = maxOf(left, leftFast) + 1f
+            Box(Modifier.offset(x = w * start).width(w * (end - start)).height(48.dp).clip(CircleShape).background(p.fixedDim))
+            Row(Modifier.selectableGroup()) {
+                options.forEach { o ->
+                    val on = o == selected
+                    val fg by animateColorAsState(if (on) p.onFixed else c.onSurfaceVariant, spec)
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                            .selectable(on, role = Role.Tab) { onSelect(o) }.padding(horizontal = 8.dp),
+                        Alignment.Center,
+                    ) { Text(label(o), color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
             }
         }
     }

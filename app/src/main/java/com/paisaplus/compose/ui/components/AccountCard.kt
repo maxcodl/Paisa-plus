@@ -146,7 +146,10 @@ fun AccountEntity.last4Label() = number.takeLast(4).ifBlank { null }?.let { "•
 fun BillRow(b: com.paisaplus.compose.data.NextBill, hidden: Boolean, fg: Color) {
     val day = (b.due ?: b.date).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
     val amount = moneyOrHidden(b.total.coerceAtLeast(0.0), hidden)
-    if (b.actual) InfoRow(str(R.string.pay_by_x, day), amount, fg, bold = true)
+    val pastDue = b.actual && (b.due ?: b.date) < java.time.LocalDate.now()
+    if (pastDue && b.minPaid) InfoRow(str(R.string.left_from_x, day), amount, fg, bold = true)
+    else if (pastDue) InfoRow(str(R.string.overdue_since_x, day), amount, fg, bold = true)
+    else if (b.actual) InfoRow(str(R.string.pay_by_x, day), amount, fg, bold = true)
     else InfoRow(str(R.string.next_bill_x_estimate, day), "≈ $amount", fg)
 }
 

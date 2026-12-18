@@ -7,6 +7,12 @@
 - A loan EMI already saved from its bank alert is no longer posted again by the loan's auto-post (loans without a repayment schedule too)
 - Recurring rules post when their time comes, not at the start of the day
 - Transfers show "From → To" in every list; a transfer has the same Paid with picker as a transaction
+- Transactions shows the month's income and expense at the top
+- Card page Statement block: still to pay with its due date, not billed yet (and when it closes), paid since the statement
+- Home balance card says how much of the month's income you kept, or how much you overspent
+- Motion: the tab pill slides between tabs, amounts count to their new value, months slide in from the side you moved to, the hide-amounts eye morphs, and the Home card bills fold to the soonest two
+- An unpaid card bill stays on Home and the card until it is paid, marked overdue past its due date; a shared-limit card's real bill is no longer mixed with the other card's estimate
+- One payment on either card of a shared limit counts toward the whole minimum; a bill with its minimum paid shows "Left from … bill · min paid" instead of overdue
 
 ## 0.11.0-beta1
 

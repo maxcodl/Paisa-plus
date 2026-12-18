@@ -20,6 +20,7 @@ import com.paisaplus.compose.data.CardGroup
 import com.paisaplus.compose.data.AccountEntity
 import com.paisaplus.compose.ui.components.segmented
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import com.paisaplus.compose.R
 import com.paisaplus.compose.str
@@ -122,18 +123,12 @@ fun AccountDetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit, onAdd: (
                     } else ActionTile(Icons.Rounded.Edit, str(R.string.edit), { editing = true }, Modifier.weight(1f))
                 }
             }
+            if (a.cardType == CardType.CREDIT) item { StatementBlock(listOf(a), listOfNotNull(row.nextBill), d, hidden) }
             item {
                 TintCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (a.cardType == CardType.CREDIT) {
-                            Line(str(R.string.balance_owed_charges_minus_payments), moneyOrHidden(row.owed, hidden))
-                            Line(str(R.string.emi_remaining_incl_interest), moneyOrHidden(row.emiRemaining, hidden))
-                            Line(str(R.string.total_outstanding), moneyOrHidden(row.totalOutstanding, hidden))
-                            row.nextBill?.let {
-                                Line(if (it.actual) str(R.string.statement_total) + " · " + it.date.format(dayFmt) else str(R.string.next_bill_est_on_x, it.date.format(dayFmt)), moneyOrHidden(it.total, hidden))
-                                if (!it.actual) Line(str(R.string.charges_emi), "${moneyOrHidden(it.charges, hidden)} + ${moneyOrHidden(it.emi, hidden)}")
-                            }
-                        } else Line(str(R.string.balance), moneyOrHidden(a.amount, hidden))
+                        if (a.cardType == CardType.CREDIT) Line(str(R.string.total_outstanding), moneyOrHidden(row.totalOutstanding, hidden))
+                        else Line(str(R.string.balance), moneyOrHidden(a.amount, hidden))
                         val u = row.credit
                         if (u != null) {
                             Line(str(R.string.credit_limit), money(u.limit))
@@ -224,6 +219,10 @@ private fun GroupDetail(vm: AppViewModel, d: AppData, g: CardGroup, hidden: Bool
                     ActionTile(Icons.AutoMirrored.Rounded.ReceiptLong, str(R.string.statement), { onStatement(target) }, Modifier.weight(1f))
                 }
             }
+            item {
+                val cards = card?.let { listOf(it) } ?: g.members
+                StatementBlock(cards, d.accounts.filter { r -> cards.any { it.id == r.account.id } }.mapNotNull { it.nextBill }, d, hidden, Modifier.padding(top = 16.dp))
+            }
             cardEmis(d.loans, setOf(*g.members.map { it.name.lowercase() }.toTypedArray()), onOpenLoan)
             item { SectionTitle(str(R.string.transactions)) }
             if (txs.isEmpty()) item { EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, str(R.string.no_transactions_yet)) }
@@ -254,6 +253,63 @@ private fun GroupDetail(vm: AppViewModel, d: AppData, g: CardGroup, hidden: Bool
             onSave = { vm.saveAccount(it); editing = null },
             onDelete = { vm.deleteAccount(acc); editing = null },
         )
+    }
+}
+
+private val shortFmt = java.time.format.DateTimeFormatter.ofPattern("d MMM")
+
+/** The last statement at a glance, as the bank app shows it: what's left to pay and by when, then spends and payments since. */
+@Composable
+private fun StatementBlock(cards: List<AccountEntity>, bills: List<com.paisaplus.compose.data.NextBill>, d: AppData, hidden: Boolean, modifier: Modifier = Modifier) {
+    val zone = remember { java.time.ZoneId.systemDefault() }
+    val today = java.time.LocalDate.now(zone)
+    val s = remember(cards, bills, d.expenses, d.statements, d.loans) {
+        com.paisaplus.compose.data.statementSummary(cards, bills, d.expenses, d.statements, d.loans, today, zone)
+    } ?: return
+    val c = MaterialTheme.colorScheme
+    Column(modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(str(R.string.statement), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("${s.from.format(shortFmt)} – ${s.to.format(shortFmt)}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        }
+        TintCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(str(R.string.still_to_pay), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    val due = s.due
+                    if (s.stillToPay > 0.5 && due != null) {
+                        val days = java.time.temporal.ChronoUnit.DAYS.between(today, due).toInt()
+                        val minPaid = s.minDue <= 0.5
+                        val urgent = days <= 1 && !minPaid
+                        val whenText = when { minPaid -> str(R.string.minimum_paid); days < 0 -> str(R.string.overdue); days == 0 -> str(R.string.today); days == 1 -> str(R.string.tomorrow); else -> str(R.string.in_x_days, days) }
+                        Text(
+                            "${str(R.string.due_x, due.format(shortFmt))} · $whenText",
+                            Modifier.background(if (urgent) c.errorContainer else c.secondaryContainer, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium, color = if (urgent) c.onErrorContainer else c.onSecondaryContainer,
+                        )
+                    }
+                }
+                if (s.stillToPay > 0.5) {
+                    com.paisaplus.compose.ui.components.AmountText(s.stillToPay, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.headlineSmall, hidden = hidden, animate = true)
+                    if (s.minDue > 0.5) Text(str(R.string.minimum_x, moneyOrHidden(s.minDue, hidden)), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                } else Text(str(R.string.bill_paid_off), style = MaterialTheme.typography.titleMedium, color = com.paisaplus.compose.ui.incomeColor(), modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiniTile(str(R.string.not_billed_yet), moneyOrHidden(s.notBilled, hidden), str(R.string.closes_x, s.closes.format(shortFmt)), Modifier.weight(1f))
+            MiniTile(str(R.string.paid_since_statement), moneyOrHidden(s.paidSince, hidden), str(R.string.since_x, s.to.format(shortFmt)), Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun MiniTile(label: String, value: String, caption: String, modifier: Modifier) {
+    TintCard(modifier) {
+        Column(Modifier.padding(16.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.padding(vertical = 2.dp))
+            Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

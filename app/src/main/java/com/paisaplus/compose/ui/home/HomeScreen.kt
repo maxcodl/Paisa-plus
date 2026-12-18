@@ -103,6 +103,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.Notifications as NotificationsOutlined
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -368,7 +371,8 @@ private fun BalancePager(d: AppData, modes: List<BalanceMode>, month: MonthTotal
                 BalanceMode.CREDIT -> s.cardOwed
                 BalanceMode.NET_WORTH -> s.netWorth
             }
-            val bills: (@Composable () -> Unit)? = if (m == BalanceMode.CREDIT && s.bills.isNotEmpty()) ({ CardBills(s.bills, hidden) }) else null
+            val bills: (@Composable () -> Unit)? = if (m == BalanceMode.CREDIT && s.bills.isNotEmpty()) ({ CardBills(s.bills, hidden) })
+                else if (m == BalanceMode.BANK && (month.income > 0 || month.expense > 0)) ({ KeptPill(month, hidden) }) else null
             BalancePage(m.label, amount, hidden, toggle, bills) {
                 when (m) {
                     // Bank is the main page: balance with this month's income and expense.
@@ -416,14 +420,52 @@ private fun BalancePage(title: String, amount: Double, hidden: Boolean, toggle: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleLarge, color = LocalContentColor.current.copy(alpha = 0.78f), modifier = Modifier.weight(1f))
                 IconButton(onClick = toggle) {
-                    Icon(if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (hidden) str(R.string.show_amounts) else str(R.string.hide_amounts))
+                    EyeIcon(hidden, if (hidden) str(R.string.show_amounts) else str(R.string.hide_amounts))
                 }
             }
-            AmountText(amount, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.displayMediumEmphasized, hidden = hidden)
+            AmountText(amount, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.displayMediumEmphasized, hidden = hidden, animate = true)
             Spacer(Modifier.height(20.dp))
             Row(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), content = stats)
             below?.invoke()
         }
+    }
+}
+
+/** The eye morphs instead of swapping: hiding draws a slash across it with a little overshoot, showing pulls it back. */
+@Composable
+private fun EyeIcon(hidden: Boolean, description: String) {
+    val t by androidx.compose.animation.core.animateFloatAsState(if (hidden) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "eyeSlash")
+    val color = LocalContentColor.current
+    val cut = MaterialTheme.colorScheme.primaryContainer
+    Icon(
+        Icons.Rounded.Visibility, description,
+        Modifier.drawWithContent {
+            drawContent()
+            if (t > 0.01f) {
+                val s = size.width
+                val a = androidx.compose.ui.geometry.Offset(s * 0.14f, s * 0.12f)
+                val b = a + (androidx.compose.ui.geometry.Offset(s * 0.86f, s * 0.88f) - a) * t.coerceAtMost(1.05f)
+                // A gap in the card's colour first, so the slash reads as cut through the eye.
+                drawLine(cut, a, b, strokeWidth = s * 0.2f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(color, a, b, strokeWidth = s * 0.09f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        },
+    )
+}
+
+/** What this month's income left after spending ("Kept ₹X · 12%"), or how far spending went over it. */
+@Composable
+private fun KeptPill(month: MonthTotals, hidden: Boolean) {
+    val kept = month.income - month.expense
+    val text = if (kept >= 0) str(R.string.kept_x_pct, moneyOrHidden(kept, hidden), if (month.income > 0) (kept / month.income * 100).roundToInt() else 0)
+        else str(R.string.overspent_x, moneyOrHidden(-kept, hidden))
+    val tint = if (kept >= 0) LocalPaisaColors.current.income else MaterialTheme.colorScheme.error
+    Row(
+        Modifier.padding(top = 14.dp).background(LocalContentColor.current.copy(alpha = 0.10f), CircleShape).padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(tint, CircleShape))
+        Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
@@ -433,9 +475,12 @@ private fun CardBills(bills: List<CardBill>, hidden: Boolean) {
     val c = MaterialTheme.colorScheme
     val dim = LocalContentColor.current.copy(alpha = 0.78f)
     val today = remember { LocalDate.now() }
+    // The soonest two show; the rest unfold under them (the pager animates the height).
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val folded = bills.size > 3
     Column(Modifier.padding(top = 16.dp, end = 12.dp)) {
         HorizontalDivider(color = LocalContentColor.current.copy(alpha = 0.15f))
-        bills.forEachIndexed { i, b ->
+        (if (folded && !open) bills.take(2) else bills).forEachIndexed { i, b ->
             val days = java.time.temporal.ChronoUnit.DAYS.between(today, b.date).toInt()
             Row(Modifier.padding(top = if (i == 0) 12.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -455,6 +500,16 @@ private fun CardBills(bills: List<CardBill>, hidden: Boolean) {
                 AmountText(b.amount, Modifier.widthIn(max = 160.dp), style = MaterialTheme.typography.titleMedium, hidden = hidden)
             }
         }
+        if (folded) {
+            val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "chevron")
+            Row(
+                Modifier.padding(top = 10.dp).clip(CircleShape).clickable { open = !open }.padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (open) str(R.string.show_less) else str(R.string.show_x_more, bills.size - 2), style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
+            }
+        }
     }
 }
 
@@ -463,7 +518,7 @@ private fun Stat(label: String, value: Double, sub: String?, hidden: Boolean, mo
     val dim = LocalContentColor.current.copy(alpha = 0.78f)
     Column(modifier) {
         WrapText(label, style = MaterialTheme.typography.bodyMedium, color = dim)
-        AmountText(value, style = MaterialTheme.typography.titleSmall, hidden = hidden)
+        AmountText(value, style = MaterialTheme.typography.titleSmall, hidden = hidden, animate = true)
         if (sub != null) WrapText(sub, style = MaterialTheme.typography.bodySmall, color = dim)
     }
 }
@@ -476,7 +531,7 @@ private fun MonthStat(label: String, now: Double, before: Double, hidden: Boolea
     Column(modifier) {
         WrapText(label, style = MaterialTheme.typography.bodyMedium, color = dim)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AmountText(now, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, hidden = hidden)
+            AmountText(now, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, hidden = hidden, animate = true)
             if (pct != null && !hidden) {
                 // Income going up is good; expense going up is bad. A tonal chip toned for the card under it
                 // (dark text = light card, whatever the theme): readable even green-on-green on a bright accent card.

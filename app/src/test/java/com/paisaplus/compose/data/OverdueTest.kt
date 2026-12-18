@@ -52,6 +52,19 @@ class OverdueTest {
         assertEquals(false, combineBills(listOf(paid, unpaid))!!.minPaid)
     }
 
+    @Test fun onePaymentCoversTheMinimumOfEveryCardSharingTheLimit() {
+        // ICICI case: two cards, one limit; ₹5,000 paid on card 2 covers both minimums (1,027.51 + 1,242.49).
+        val c1 = card.copy(limitGroup = "MMT"); val c2 = card.copy(id = 2, name = "C2", limitGroup = "MMT")
+        val s1 = stmt.copy(total = 18_598.41, minDue = 1_027.51); val s2 = stmt.copy(accountId = 2, total = 22_489.69, minDue = 1_242.49)
+        val pays = listOf(pay(5_000.0, LocalDate.of(2026, 11, 3)).copy(accountId = 2))
+        fun bill(c: AccountEntity, p: List<ExpenseEntity>) = nextBill(c, p, emptyList(), LocalDate.of(2026, 11, 18), zone, listOf(s1, s2), listOf(c1, c2))!!
+        assertEquals(true, bill(c1, pays).minPaid); assertEquals(true, bill(c2, pays).minPaid)
+        assertEquals(0.0, bill(c2, pays).minDue, 0.001)
+        assertEquals(true, combineBills(listOf(bill(c1, pays), bill(c2, pays)))!!.minPaid)
+        val short = listOf(pay(2_000.0, LocalDate.of(2026, 11, 3)))
+        assertEquals(false, bill(c1, short).minPaid)
+    }
+
     @Test fun onlyLoansOnAnExistingAccountArePosted() {
         val on = LoanEntity(1, "A", LoanKind.LOAN, "savings", 100.0, 10, 0, 0.0, 0L)
         val stale = on.copy(id = 2, account = "ICICI Savings")

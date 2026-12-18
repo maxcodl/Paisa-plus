@@ -37,9 +37,14 @@ data class NextBill(
     val total get() = charges + emi
 }
 
-/** One bill for a group of cards sharing a limit: usage summed, earliest date and due date. [actual] only when every card has a bank statement. */
-fun combineBills(bills: List<NextBill>): NextBill? = bills.minByOrNull { it.date }?.let { f ->
-    NextBill(f.date, bills.sumOf { it.total }, 0.0, bills.mapNotNull { it.due }.minOrNull(), bills.sumOf { it.minDue }, bills.all { it.actual }, bills.sumOf { it.estimate }, f.statementDate, bills.all { it.minPaid })
+/**
+ * One bill for a group of cards sharing a limit: usage summed, earliest date and due date. A statement owed on any card is
+ * the bill (the others' estimates are next cycle's), so then only those are combined; else every card's estimate.
+ */
+fun combineBills(all: List<NextBill>): NextBill? {
+    val bills = all.filter { it.actual }.ifEmpty { all }
+    val f = bills.minByOrNull { it.date } ?: return null
+    return NextBill(f.date, bills.sumOf { it.total }, 0.0, bills.mapNotNull { it.due }.minOrNull(), bills.sumOf { it.minDue }, bills.all { it.actual }, bills.sumOf { it.estimate }, f.statementDate, bills.all { it.minPaid })
 }
 
 /** Credits that are not bill payments: refunds, cashback, waivers, reversals. */
@@ -75,32 +80,76 @@ fun nextBill(
         val cycle = expenses.filter { it.accountId == a.id && it.time >= after && it.type == TransactionType.EXPENSE }
         val inCycle = loans.filter { it.kind == LoanKind.EMI && it.autoPost && !it.closed && it.account.equals(a.name, ignoreCase = true) && it.nextDue < dueBy }
         // A purchase already on the card is billed as installments, not as the purchase itself: swap it for this cycle's installment.
-        val purchases = loans.filter { it.kind == LoanKind.EMI && it.charged && !it.closed && it.principal > 0 && it.account.equals(a.name, ignoreCase = true) }.sumOf { l -> cycle.filter { it.amount in l.principal * 0.98..l.principal * 1.02 }.minByOrNull { kotlin.math.abs(it.amount - l.principal) }?.amount ?: 0.0 }
-        val charges = cycle.sumOf { it.amount } - purchases
+        val charges = cycle.sumOf { it.amount } - chargedPurchases(loans, setOf(a.name), cycle)
         val emi = inCycle.sumOf { it.emi }
         val due = a.dueDay?.let { d -> clampDay(YearMonth.from(next).let { ym -> if (d > next.dayOfMonth) ym else ym.plusMonths(1) }, d) } ?: next.plusDays(20)
         NextBill(next, charges, emi, due = due)
     }
-    fun openOf(c: AccountEntity) = statements.filter { it.accountId == c.id && !it.paid && date(it.dueDate) >= today.minusDays(5) }
+    // An unpaid statement stays open past its due date (overdue is still owed) until payments after it cover it.
+    fun openOf(c: AccountEntity) = statements.filter { it.accountId == c.id && !it.paid }
         .maxWithOrNull(compareBy<StatementEntity>({ YearMonth.from(date(it.dueDate)) }, { it.source != "AUTO" }, { it.source == "MANUAL" }))
     val open = openOf(a)
     // Payments into any card of the limit group go toward the group's statements, handed out card by card (by id) so none is counted twice.
     val peers = (groupKey(a)?.let { k -> all.filter { it.cardType == CardType.CREDIT && groupKey(it) == k }.sortedBy { it.id } } ?: emptyList()).ifEmpty { listOf(a) }
     var paidOff = 0.0
+    var groupPaid = 0.0
+    var groupMin = 0.0
     if (open != null) {
         var used = 0.0
         for (p in peers) {
             val sp = openOf(p) ?: continue
             val pool = expenses.filter { e -> e.type == TransactionType.INCOME && e.time >= sp.statementDate && peers.any { it.id == e.accountId } && !refundLike.containsMatchIn(e.name) }.sumOf { it.amount }
+            groupPaid = maxOf(groupPaid, pool)
+            groupMin += sp.minDue
             val share = minOf(sp.total, maxOf(0.0, pool - used))
             used += share
-            if (p.id == a.id) { paidOff = share; break }
+            if (p.id == a.id) paidOff = share
         }
     }
     val left = open?.let { it.total - paidOff }
     // Settled (to within 1%): back to the next cycle's estimate. A part payment lowers the bill and its minimum.
     if (open == null || open.total > 0 && left!! <= maxOf(1.0, open.total * 0.01)) return est
-    return NextBill(date(open.dueDate), left!!, 0.0, due = date(open.dueDate), minDue = maxOf(0.0, open.minDue - paidOff), actual = true, estimate = est?.total ?: open.total, statementDate = date(open.statementDate), minPaid = open.minDue > 0 && paidOff + 0.5 >= open.minDue)
+    // The minimum is one for the whole shared limit: a payment on either card covers it.
+    val minPaid = groupMin > 0 && groupPaid + 0.5 >= groupMin
+    return NextBill(date(open.dueDate), left!!, 0.0, due = date(open.dueDate), minDue = if (minPaid) 0.0 else maxOf(0.0, open.minDue - paidOff), actual = true, estimate = est?.total ?: open.total, statementDate = date(open.statementDate), minPaid = minPaid)
+}
+
+/** The full purchases in [charges] that open card EMIs ("already on the card") on [cards] bill as installments instead. */
+private fun chargedPurchases(loans: List<LoanEntity>, cards: Set<String>, charges: List<ExpenseEntity>): Double =
+    loans.filter { l -> l.kind == LoanKind.EMI && l.charged && !l.closed && l.principal > 0 && cards.any { it.equals(l.account, ignoreCase = true) } }
+        .sumOf { l -> charges.filter { it.amount in l.principal * 0.98..l.principal * 1.02 }.minByOrNull { kotlin.math.abs(it.amount - l.principal) }?.amount ?: 0.0 }
+
+/**
+ * A card's (or shared-limit group's) position against its last statement, as the bank app shows it.
+ * [stillToPay]: what's left of the open bills after payments; [notBilled]: spends since the statement date, closing on [closes];
+ * [paidSince]: payments in since the statement date (refunds and cashback aren't payments).
+ */
+data class StatementSummary(
+    val from: LocalDate, val to: LocalDate, val stillToPay: Double, val due: LocalDate?, val minDue: Double,
+    val notBilled: Double, val closes: LocalDate, val paidSince: Double,
+)
+
+/** [bills]: each card's [nextBill]; null when no card has a statement yet. */
+fun statementSummary(
+    cards: List<AccountEntity>, bills: List<NextBill>, expenses: List<ExpenseEntity>, statements: List<StatementEntity>,
+    loans: List<LoanEntity>, today: LocalDate, zone: ZoneId,
+): StatementSummary? {
+    if (cards.isEmpty()) return null
+    val ids = cards.map { it.id }.toSet()
+    fun date(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    fun millis(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+    val last = statements.filter { it.accountId in ids && date(it.statementDate) <= today }.maxOfOrNull { date(it.statementDate) } ?: return null
+    val day = cycleDay(cards.first())
+    val closes = generateSequence(YearMonth.from(last)) { it.plusMonths(1) }.map { clampDay(it, day) }.first { it > last && it >= today }
+    val unbilled = expenses.filter { it.accountId in ids && it.type == TransactionType.EXPENSE && it.time >= millis(last.plusDays(1)) }
+    val open = bills.filter { it.actual }
+    return StatementSummary(
+        from = clampDay(YearMonth.from(last).minusMonths(1), day).plusDays(1), to = last,
+        stillToPay = open.sumOf { it.total }, due = open.mapNotNull { it.due }.minOrNull(), minDue = open.sumOf { it.minDue },
+        notBilled = unbilled.sumOf { it.amount } - chargedPurchases(loans, cards.map { it.name }.toSet(), unbilled),
+        closes = closes,
+        paidSince = expenses.filter { it.accountId in ids && it.type == TransactionType.INCOME && it.time >= millis(last) && !refundLike.containsMatchIn(it.name) }.sumOf { it.amount },
+    )
 }
 
 /**

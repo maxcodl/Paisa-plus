@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -59,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -101,6 +105,22 @@ fun TransactionsScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingV
             },
         )
     }
+    // Month changes slide the list in from the side you moved toward (later months from the right); All time counts as latest.
+    val slide = remember { androidx.compose.animation.core.Animatable(0f) }
+    var shownMonth by remember { mutableStateOf(month) }
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    androidx.compose.runtime.LaunchedEffect(month) {
+        val old = shownMonth
+        shownMonth = month
+        if (old == month) return@LaunchedEffect
+        val later = when { month == null -> true; old == null -> false; else -> month > old }
+        slide.snapTo(if (later) 0.25f else -0.25f)
+        slide.animateTo(0f, spatial)
+    }
+    val slideIn = Modifier.graphicsLayer {
+        translationX = slide.value * size.width
+        alpha = 1f - kotlin.math.abs(slide.value) * 2.4f
+    }
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = {
@@ -112,6 +132,7 @@ fun TransactionsScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingV
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = outer.calculateBottomPadding() + 88.dp)) {
             item { MonthPicker(month, months) { monthKey = it?.toString().orEmpty() } }
+            item { Box(slideIn) { MonthSummary(vm, d, month) } }
             item {
                 SegmentedTabs(Filter.entries, filter, { it.label }, { filter = it }, Modifier.padding(16.dp, 4.dp, 16.dp, 8.dp))
             }
@@ -119,10 +140,10 @@ fun TransactionsScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingV
                 EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, str(R.string.no_transactions_yet))
             }
             groups.forEach { (day, list) ->
-                stickyHeader(key = "h$day") { DayHeader(day, list) }
+                stickyHeader(key = "h$day") { Box(slideIn) { DayHeader(day, list) } }
                 // Expressive segmented list: one rounded group per day, 2dp seams between rows.
                 itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
-                    TxRow(e, d, vm, onOpen = { nav.openPayee(e) }, Modifier.animateItem().padding(horizontal = 16.dp).segmented(i, list.size))
+                    TxRow(e, d, vm, onOpen = { nav.openPayee(e) }, Modifier.animateItem().then(slideIn).padding(horizontal = 16.dp).segmented(i, list.size))
                 }
             }
         }
@@ -152,6 +173,31 @@ private fun RecentlyDeletedSheet(vm: AppViewModel, d: AppData, onDismiss: () -> 
                 }
             }
         }
+    }
+}
+
+/** Income and expense of the picked month (this month on All time), counted as on Home. */
+@Composable
+private fun MonthSummary(vm: AppViewModel, d: AppData, month: YearMonth?) {
+    val skip by vm.totalsSkip.collectAsStateWithLifecycle()
+    val start = com.paisaplus.compose.ui.theme.LocalMonthStart.current
+    val shown = month ?: remember(start) { com.paisaplus.compose.data.currentPeriod(start) }
+    val t = remember(d.expenses, d.categories, skip, shown, start) {
+        com.paisaplus.compose.data.monthTotals(d.expenses, shown, skip = skip, salary = com.paisaplus.compose.data.salaryIds(d.categories), start = start)
+    }
+    // No card: two figures under the month, split by a hairline. On All time they're this month's.
+    Row(Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 12.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Stat(if (month == null) "${str(R.string.income)} · ${str(R.string.this_month).lowercase()}" else str(R.string.income), t.income, TransactionType.INCOME, Modifier.weight(1f))
+        Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 4.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        Stat(if (month == null) "${str(R.string.expense)} · ${str(R.string.this_month).lowercase()}" else str(R.string.expense), t.expense, TransactionType.EXPENSE, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Stat(label: String, amount: Double, type: TransactionType, modifier: Modifier) {
+    androidx.compose.foundation.layout.Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        com.paisaplus.compose.ui.components.AmountText(amount, style = MaterialTheme.typography.titleLarge, color = com.paisaplus.compose.ui.amountColor(type), animate = true)
     }
 }
 
