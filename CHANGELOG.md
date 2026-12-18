@@ -1,4 +1,16 @@
 # Changelog
+## 0.11.0
+
+Stable release of everything in 0.11.0-beta1 and 0.11.0-beta2:
+
+- Credit card bills: statements you enter or that are made automatically, due-date reminders, overdue alerts, minimum-paid tracking and shared-limit cards with one combined bill
+- Card page Statement block (still to pay, not billed yet, paid since statement) and plainer card tiles
+- Loans: repayment schedules, card EMIs already on the card, and no double EMI from auto-post
+- Brand logos on transactions, smarter name suggestions, and month income and expense at the top of Transactions
+- Home: new greeting header, Wave background, kept/overspent pill and card bills listed by due date
+- Motion: sliding tab pill, counting amounts, month slide, morphing eye icon, spring on press
+- Database schema 12
+
 ## 0.11.0-beta2
 
 - Brand logos on transactions: bundled vector marks for common shops, apps and banks (Swiggy, Zomato, Zepto, Amazon, Google Play, ICICI, SBI and more) on their brand colour; other payees keep the category icon
