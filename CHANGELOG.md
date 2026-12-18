@@ -1,5 +1,5 @@
 # Changelog
-## Unreleased
+## 0.11.0-beta2
 
 - Brand logos on transactions: bundled vector marks for common shops, apps and banks (Swiggy, Zomato, Zepto, Amazon, Google Play, ICICI, SBI and more) on their brand colour; other payees keep the category icon
 - Credit card tiles read plainly: "You owe", "Pay by", "Next bill (estimate)", "Last bill · paid ✓", "EMIs still to pay" and "Can still spend X of Y"; EMIs already on the card count their principal
