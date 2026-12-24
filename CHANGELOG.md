@@ -1,5 +1,5 @@
 # Changelog
-## Unreleased
+## 0.12.0-beta1
 
 - A second payment of the same amount soon after the first is no longer dropped when it went to someone else
 - Bank references written as "Ref. No.: 1234…" (ICICI), "Reference Number 1234…" or "Ref No is 1234…" are read; a word is never taken as the reference

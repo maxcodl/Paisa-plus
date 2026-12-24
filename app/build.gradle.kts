@@ -46,8 +46,8 @@ android {
         applicationId = "com.paisaplus.compose"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.11.0"
+        versionCode = 32
+        versionName = "0.12.0-beta1"
     }
 
     signingConfigs {
