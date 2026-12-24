@@ -72,9 +72,10 @@ class BankNotificationListener : NotificationListenerService() {
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: return
             listOf(body to sbn.postTime)
         }
+        val sender = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: source
         scope.launch {
             // Notification callbacks must not crash the service on malformed input or storage errors.
-            messages.forEach { (body, at) -> if (body.length <= 16_384) runCatching { inbox.receive(body, source, at) } }
+            messages.forEach { (body, at) -> if (body.length <= 16_384) runCatching { inbox.receive(body, source, at, sender = sender) } }
         }
     }
 

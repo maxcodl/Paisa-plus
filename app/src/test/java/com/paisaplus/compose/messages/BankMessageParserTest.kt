@@ -118,4 +118,19 @@ class BankMessageParserTest {
     @Test fun malformedAndOversizedInputDoesNotCrash() {
         listOf("", "💰".repeat(9000), "Rs 999999999999999999999999999 debited from account XX1234.", "<html>hello</html>").forEach(::ignored)
     }
+
+    /** "Reference Number 1000…" once gave every alert the reference NUMBER, so the second payment of an amount looked already seen. */
+    @Test fun referenceIsNeverAWord() {
+        fun alert(tail: String) = "ICICI Bank Acct XX000 debited with Rs 50.00 on 01-Jan-26 at 10:00:00 for payment to CITY METRO RAIL from UPI Lite. $tail"
+        listOf("UPI Reference Number 100000000002", "UPI Ref No is 100000000002", "UPI Ref No. 100000000002", "UPI:100000000002.", "RRN 100000000002").forEach {
+            assertEquals(it, "100000000002", parsed(alert(it)).reference)
+        }
+        assertNull(parsed(alert("Reference details in the app")).reference)
+    }
+    @Test fun unreadMessagesAreOnlyThoseThatLookLikePayments() {
+        assertTrue(looksLikePaymentText("Hi, we have received a payment of Rs. 100.00 for your broadband ID 0000."))
+        assertFalse(looksLikePaymentText("Get a loan of Rs 50000 credited today"))
+        assertTrue(BankMessageParser.knownNotPayment("OTP 123456 for payment of Rs 50"))
+        assertEquals("Rs 00.00 from XX000", hideDigits("Rs 50.00 from XX111"))
+    }
 }

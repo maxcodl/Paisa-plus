@@ -244,6 +244,18 @@ class AppViewModel @Inject constructor(
     fun editAlias(oldKey: String, name: String, alias: String) = viewModelScope.launch { expenses.editAlias(oldKey, name, alias) }
     val messagePrefs = settings.messages.stateIn(viewModelScope, SharingStarted.Eagerly, com.paisaplus.compose.data.MessagePrefs())
     fun setMessagePrefs(m: com.paisaplus.compose.data.MessagePrefs) = viewModelScope.launch { settings.setMessages(m) }
+    val smartRules = db.smartRules().all().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    fun saveSmartRule(r: com.paisaplus.compose.data.SmartRuleEntity) = viewModelScope.launch { db.smartRules().upsert(r) }
+    fun deleteSmartRule(r: com.paisaplus.compose.data.SmartRuleEntity) = viewModelScope.launch { db.smartRules().delete(r) }
+    /** Runs the rules over saved transactions still in "Other". */
+    fun applySmartRules(moves: Map<Long, List<Long>>) = viewModelScope.launch {
+        moves.forEach { (category, ids) -> ids.chunked(500).forEach { expenses.setCategory(it, category) } }
+        messages.emit(UiMessage(plural(R.plurals.category_set_for_x, moves.values.sumOf { it.size })))
+    }
+    fun setDailyMinute(minute: Int) = viewModelScope.launch {
+        settings.setMessages(messagePrefs.value.copy(dailyMinute = minute))
+        com.paisaplus.compose.work.SmsCheck.schedule(ctx, minute, replace = true)
+    }
     fun setWidget(w: WidgetPrefs) = viewModelScope.launch { settings.setWidget(w) }
     val monthStart = settings.monthStart.stateIn(viewModelScope, SharingStarted.Eagerly, 1)
     fun setMonthStart(day: Int) = viewModelScope.launch { settings.setMonthStart(day) }

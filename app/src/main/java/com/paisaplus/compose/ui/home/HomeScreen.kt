@@ -600,7 +600,7 @@ private fun CreditSummary(row: AccountRow, members: List<AccountRow>, index: Int
                 Row(Modifier.fillMaxWidth().background(c.surfaceContainerHigh, MaterialTheme.shapes.large).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(20.dp), tint = c.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text(str(R.string.next_bill_x_x, b.date.format(dayFmt), moneyOrHidden(b.total, hidden)), style = MaterialTheme.typography.bodyMedium)
+                    Text(str(R.string.next_bill_x_x, (if (b.actual) b.date else b.statementDate).format(dayFmt), moneyOrHidden(b.total, hidden)), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (com.paisaplus.compose.ui.theme.LocalDebug.current) Text("Owed ${money(u.owed)} + EMI left ${money(u.emi)} = used ${money(u.used)}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = c.error)

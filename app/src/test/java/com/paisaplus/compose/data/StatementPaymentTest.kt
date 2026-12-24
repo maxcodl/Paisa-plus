@@ -63,4 +63,13 @@ class StatementPaymentTest {
         val refund = pay(1, 500.0, LocalDate.of(2026, 10, 30)).copy(name = "Amazon Refund")
         assertEquals(15_393.60, nextBill(a, listOf(refund), emptyList(), today, zone, listOf(stmt(1, 15_393.60, 770.0)), listOf(a))!!.total, 0.001)
     }
+
+    /** Statement on the 5th, payment by the 25th: the card once showed "Next bill · 25 Jan". */
+    @Test fun nextBillHasItsStatementDayAndItsPaymentDay() {
+        val on24 = LocalDate.of(2026, 12, 24)
+        fun bill(statementDay: Int, dueDay: Int) = nextBill(card(1, null).copy(statementDay = statementDay, dueDay = dueDay), emptyList(), emptyList(), on24, zone)!!.let { it.statementDate to it.due }
+        assertEquals(LocalDate.of(2027, 1, 5) to LocalDate.of(2027, 1, 25), bill(5, 25))
+        assertEquals(LocalDate.of(2027, 1, 1) to LocalDate.of(2027, 1, 5), bill(1, 5))
+        assertEquals(LocalDate.of(2026, 12, 28) to LocalDate.of(2027, 1, 15), bill(28, 15))
+    }
 }

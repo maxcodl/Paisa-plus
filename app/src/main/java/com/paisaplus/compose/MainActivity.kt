@@ -126,6 +126,7 @@ class PaisaApp : Application(), Configuration.Provider {
         super.onCreate()
         AutoPost.schedule(this)
         AutoBackup.schedule(this)
+        com.paisaplus.compose.work.SmsCheck.schedule(this, com.paisaplus.compose.data.MessagePrefs().dailyMinute)
     }
 }
 
@@ -170,6 +171,8 @@ object Routes {
     const val SETTINGS = "settings"
     const val IMPORT_MESSAGES = "import_messages"
     const val SCAN_LOG = "scan_log"
+    const val UNREAD_MESSAGES = "unread_messages"
+    const val SMART_RULES = "smart_rules"
     const val PAYMENTS = "payments"
     const val PEOPLE = "people"
     const val IMPORT_CSV = "import_csv"
@@ -440,6 +443,8 @@ private fun MainNav(vm: AppViewModel, addRequested: Boolean, onAddHandled: () ->
             composable(Routes.IMPORT_MESSAGES) { com.paisaplus.compose.ui.settings.PaymentsInboxScreen(vm, back, onOpenTx = { nav.editTransaction(it) }) }
             composable(Routes.IMPORT_CSV) { ImportCsvScreen(vm, back) }
             composable(Routes.SCAN_LOG) { com.paisaplus.compose.ui.settings.ScanLogScreen(back) }
+            composable(Routes.UNREAD_MESSAGES) { com.paisaplus.compose.ui.settings.UnreadMessagesScreen(back) }
+            composable(Routes.SMART_RULES) { com.paisaplus.compose.ui.settings.SmartRulesScreen(vm, back) }
             composable(Routes.SETTINGS) { SettingsScreen(vm, back, openSettings) }
             composable("${Routes.SETTINGS}/{page}") { e ->
                 val page = com.paisaplus.compose.ui.settings.SettingsPage.entries.firstOrNull { it.name == e.arguments?.getString("page") }

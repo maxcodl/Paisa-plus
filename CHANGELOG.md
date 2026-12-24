@@ -1,4 +1,14 @@
 # Changelog
+## Unreleased
+
+- A second payment of the same amount soon after the first is no longer dropped when it went to someone else
+- Bank references written as "Reference Number 1234…" or "Ref No is 1234…" are read; a word is never taken as the reference
+- Card tiles show when the next bill comes out and when to pay it ("Next bill 5 Jan · pay by 25 Jan"); before, the payment date was shown as the bill date
+- Smart rules (Settings › SMS & AI): set the category by payee, amount, direction or account, and apply them to past payments still in Other
+- Unread messages: payment-like alerts that couldn't be read, with the reason; copy one with its digits hidden
+- Daily SMS check: looks through the last two days for missed alerts at a time you choose (needs SMS access)
+- Database schema 13
+
 ## 0.11.0
 
 Stable release of everything in 0.11.0-beta1 and 0.11.0-beta2:

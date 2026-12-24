@@ -96,6 +96,25 @@ object AutoAdd {
         return words(alias).intersect(words(name)).isNotEmpty()
     }
 
+    private val savedFrom = Regex("""^(?:Auto-added from|Added from|Reviewed)\s+(.+?)(?:\s+alert)?(?:;.*)?$""")
+    private val noteRef = Regex("""\bRef ((?=[A-Z]*\d)[A-Z0-9]+)""")
+
+    /** The bank reference in a saved entry's note; null for "Ref NUMBER", which versions up to 0.11.0 took from "Reference Number …". */
+    fun savedRef(note: String?): String? = note?.let { noteRef.find(it)?.groupValues?.get(1) }
+
+    /**
+     * Saved entry [e] came from another alert of the same [source] and is certainly a different payment of the same amount
+     * (two ₹50 fares a minute apart): the bank references differ, or, when either lacks one, the payees do. [kept]: the name
+     * you keep [merchant] under. Another source (SMS and Gmail) may word one payment differently, so that is never certain.
+     */
+    fun isAnotherPayment(e: ExpenseEntity, type: com.paisaplus.compose.data.TransactionType, source: String, reference: String?, merchant: String?, kept: String?): Boolean {
+        val note = e.note ?: return false
+        if (e.type != type || savedFrom.find(note)?.groupValues?.get(1) != source) return false
+        val ref = savedRef(note)
+        if (reference != null && ref != null) return reference != ref
+        return hasName(merchant) && hasName(e.name) && !plausibleAlias(merchant, e.name) && !e.name.equals(kept, ignoreCase = true)
+    }
+
     fun aliasKey(s: String?) = s.orEmpty().lowercase(Locale.ROOT).filter(Char::isLetter)
 
     /** The name you keep [merchant] under: an alias with the same letters, or one cut at the SMS's 15 characters. */

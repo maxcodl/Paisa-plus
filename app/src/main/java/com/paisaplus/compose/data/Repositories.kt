@@ -83,6 +83,7 @@ class AccountRepository @Inject constructor(private val db: PaisaDatabase, priva
     suspend fun save(a: AccountEntity) = dao.upsert(a).also { guard.rebaseline(setOf(if (a.id != 0L) a.id else it)) }
     suspend fun delete(a: AccountEntity) = db.withTransaction {
         db.expenses().deleteByAccount(a.id)
+        db.smartRules().deleteByAccount(a.id)
         dao.delete(a)
     }
 }
@@ -96,6 +97,7 @@ class CategoryRepository @Inject constructor(private val db: PaisaDatabase) {
     suspend fun delete(c: CategoryEntity) = db.withTransaction {
         db.expenses().byCategory(c.id).forEach { e -> db.accounts().adjust(e.accountId, -e.signed) }
         db.expenses().deleteByCategory(c.id)
+        db.smartRules().deleteByCategory(c.id)
         dao.delete(c)
     }
 }

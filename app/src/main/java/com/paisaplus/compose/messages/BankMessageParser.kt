@@ -34,7 +34,7 @@ object BankMessageParser {
     private val amount = rx("""(?:INR\b|Rs\.?|₹)\s*:?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![0-9.,])""")
     private val validMoney = Regex("""(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?""")
     private val account = rx("""\b(?:a/c|acct|account|acc|card|ac)\s*(?:(?:no\.?|number|ending(?:\s+with)?|ends?\s+with|xx)\s*[:.-]?\s*)*(?:[0-9]*[xX*•]+)*(\d{3,18})\b""")
-    private val reference = rx("""\b(?:upi\s+ref(?:erence)?|rrn|ref(?:erence)?|utr|txn\s*(?:id|no)|transaction\s*(?:id|no))\s*(?:no\.?)?\s*[:#.-]?\s*([a-z0-9]{6,40})\b|\bUPI\s*[:#-]?\s*(\d{8,20})\b""")
+    private val reference = rx("""\b(?:upi\s+ref(?:erence)?|rrn|ref(?:erence)?|utr|txn\s*(?:id|no)|transaction\s*(?:id|no))\s*(?:number\b|no\.?)?\s*(?:is\b)?\s*[:#.-]?\s*((?=[a-z]*\d)[a-z0-9]{6,40})\b|\bUPI\s*[:#-]?\s*(\d{8,20})\b""")
     private val payee = rx("""(?:\bfor\s+UPI-\d+-|\bInfo\s*:\s*|\bat\s+|\bon\s+(?=[A-Za-z])|\bto\s+(?!your\b|dispute\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9]))|\bfrom\s+(?!your\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9])))(.+?)(?=\s+(?:on|using|via|from|to|at|ref|upi|avl|available|balance)\b|[.;\n]|$)""")
     private val axioLink = rx("""https://u\.axio\.ac/\S*""")
     private val beneficiaryCredit = rx(""";\s*([a-z0-9][a-z0-9 @&'_/-]{1,90}?)\s+credited(?=[.;])|\band\s+credited\s+to\s+(.+?)(?=\s+(?:via|on|ref)\b|[.;]|$)""")
@@ -48,6 +48,9 @@ object BankMessageParser {
     /** Second leg of a transfer: "Acct XXX002 debited ... Acct XXX626 credited." The alert is the debit. */
     private val secondLeg = rx("""[.;]\s*(?:a/c|acct|account|acc)\s*[xX*•]*(\d{3,})\s+credited""")
     private val balance = rx("""\b(?:avl|avail(?:able)?|bal(?:ance)?|limit|outstanding|reward|cashback)\b""")
+
+    /** An OTP, failed, future or informational message: known not to be a payment, unlike one the parser just can't read. */
+    fun knownNotPayment(text: String) = exclusions.containsMatchIn(text) || (mandate.containsMatchIn(text) && !debitedWord.containsMatchIn(text))
 
     fun parse(body: String): MessageParseResult {
         fun ignored(reason: String) = MessageParseResult.Ignored(reason)

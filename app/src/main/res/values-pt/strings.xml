@@ -788,7 +788,7 @@
     <string name="entered_by_you">Entered by you</string>
     <string name="estimate_breakdown">Charges so far + upcoming EMI</string>
     <string name="pay_by_x">Pagar até %1$s</string>
-    <string name="next_bill_x_estimate">Próxima fatura · %1$s (estimativa)</string>
+    <string name="next_bill_x_pay_by_x">Fatura %1$s · pagar até %2$s</string>
     <string name="add_purchase_to_card">Adicionar a compra ao cartão</string>
     <string name="add_purchase_to_card_hint">Registra o principal como uma cobrança hoje, para o cartão bater com o banco</string>
     <string name="overdue_title_x">Pagamento atrasado: %1$s</string>
@@ -856,4 +856,28 @@
     <string name="import_loans_csv">Importar empréstimos CSV</string>
     <string name="import_loans_csv_summary">Adiciona empréstimos ou atualiza os de mesmo nome, rótulo e conta</string>
     <string name="loans_imported_x">%1$d empréstimos importados</string>
+    <string name="smart_rules">Regras inteligentes</string>
+    <string name="smart_rules_summary">Escolhe a categoria por nome, valor ou conta</string>
+    <string name="smart_rules_body">As regras definem a categoria dos pagamentos lidos dos alertas, antes do que você escolheu para esse nome. Regras com nome vêm primeiro.</string>
+    <string name="no_smart_rules">Nenhuma regra ainda. Por exemplo: nome contém \"metrô\" → Transporte.</string>
+    <string name="new_rule">Nova regra</string>
+    <string name="edit_rule">Editar regra</string>
+    <string name="rule_when">Quando tudo isto corresponder</string>
+    <string name="rule_then">Definir a categoria como</string>
+    <string name="rule_payee_contains">Nome contém</string>
+    <string name="rule_min">Valor mínimo</string>
+    <string name="rule_max">Valor máximo</string>
+    <string name="rule_payee_has_x">Nome tem \"%1$s\"</string>
+    <string name="rule_from_x">a partir de %1$s</string>
+    <string name="rule_up_to_x">até %1$s</string>
+    <string name="apply_rules_to_x_past">Aplicar a pagamentos antigos em Outros: %1$d</string>
+    <string name="unread_messages">Mensagens não lidas</string>
+    <string name="x_messages_not_read">Mensagens que o Paisa+ não conseguiu ler: %1$d</string>
+    <string name="unread_messages_body">Parecem pagamentos, mas não puderam ser lidas e não foram adicionadas. Elas ficam no seu telefone.</string>
+    <string name="no_unread_messages">Nada aqui. Use Analisar SMS antigos para verificar mensagens anteriores.</string>
+    <string name="copy_without_digits">Copiar sem os números</string>
+    <string name="daily_check">Verificação diária de SMS</string>
+    <string name="daily_check_summary">Procura alertas perdidos nos últimos 2 dias</string>
+    <string name="daily_check_time">Horário da verificação</string>
+    <string name="daily_check_found_x">%1$d adicionados · %2$d para revisar</string>
 </resources>

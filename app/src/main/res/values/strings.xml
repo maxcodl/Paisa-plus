@@ -838,7 +838,7 @@
     <string name="entered_by_you">Entered by you</string>
     <string name="estimate_breakdown">Charges so far + upcoming EMI</string>
     <string name="pay_by_x">Pay by %1$s</string>
-    <string name="next_bill_x_estimate">Next bill · %1$s (estimate)</string>
+    <string name="next_bill_x_pay_by_x">Next bill %1$s · pay by %2$s</string>
     <string name="overdue_title_x">Payment overdue: %1$s</string>
     <string name="overdue_text_x_on_x">₹%1$s was due %2$s and looks unpaid</string>
     <string name="mark_installment_paid">Mark this month as paid</string>
@@ -907,4 +907,28 @@
     <string name="import_loans_csv">Import loans CSV</string>
     <string name="import_loans_csv_summary">Adds loans or updates the ones with the same name, label and account</string>
     <string name="loans_imported_x">Imported %1$d loans</string>
+    <string name="smart_rules">Smart rules</string>
+    <string name="smart_rules_summary">Pick the category by payee, amount or account</string>
+    <string name="smart_rules_body">Rules set the category of payments read from alerts, ahead of what you chose for that payee before. Rules that name a payee go first.</string>
+    <string name="no_smart_rules">No rules yet. For example: payee contains \"metro\" → Transport.</string>
+    <string name="new_rule">New rule</string>
+    <string name="edit_rule">Edit rule</string>
+    <string name="rule_when">When all of these match</string>
+    <string name="rule_then">Set the category to</string>
+    <string name="rule_payee_contains">Payee contains</string>
+    <string name="rule_min">From amount</string>
+    <string name="rule_max">Up to amount</string>
+    <string name="rule_payee_has_x">Payee has \"%1$s\"</string>
+    <string name="rule_from_x">from %1$s</string>
+    <string name="rule_up_to_x">up to %1$s</string>
+    <string name="apply_rules_to_x_past">Apply to past payments in Other: %1$d</string>
+    <string name="unread_messages">Unread messages</string>
+    <string name="x_messages_not_read">Bank messages Paisa+ couldn\'t read: %1$d</string>
+    <string name="unread_messages_body">These look like payments but couldn\'t be read, so they were not added. They stay on your phone.</string>
+    <string name="no_unread_messages">Nothing here. Run Scan past SMS to check older messages.</string>
+    <string name="copy_without_digits">Copy, digits hidden</string>
+    <string name="daily_check">Daily SMS check</string>
+    <string name="daily_check_summary">Looks through the last 2 days for alerts that were missed</string>
+    <string name="daily_check_time">Check time</string>
+    <string name="daily_check_found_x">%1$d added · %2$d waiting in Review</string>
 </resources>

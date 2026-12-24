@@ -45,6 +45,7 @@ data class Snapshot(
     val statements: List<StatementEntity> = emptyList(),
     /** Alerts already seen or waiting in Review: without them a restored phone re-judges every recent alert. */
     val inbox: List<com.paisaplus.compose.messages.MessageInboxEntity> = emptyList(),
+    val smartRules: List<SmartRuleEntity> = emptyList(),
 )
 
 /**
@@ -78,6 +79,7 @@ object NativeBackup {
                 put("deleted_expenses", arr(s.deleted) { mapOf("id" to it.id, "originalId" to it.originalId, "name" to it.name, "amount" to it.amount, "time" to it.time, "type" to it.type.name, "accountId" to it.accountId, "categoryId" to it.categoryId, "deletedAt" to it.deletedAt, "note" to it.note, "method" to it.method, "upiApp" to it.upiApp) })
                 // Names bank alerts use for people; older builds neither write nor read this table.
                 put("statements", arr(s.statements) { mapOf("id" to it.id, "accountId" to it.accountId, "statementDate" to it.statementDate, "dueDate" to it.dueDate, "total" to it.total, "minDue" to it.minDue, "source" to it.source, "paid" to it.paid) })
+                put("smart_rules", arr(s.smartRules) { mapOf("id" to it.id, "payee" to it.payee, "type" to it.type?.name, "minAmount" to it.minAmount, "maxAmount" to it.maxAmount, "accountId" to it.accountId, "categoryId" to it.categoryId, "enabled" to it.enabled) })
                 put("payee_aliases", arr(s.aliases) { mapOf("key" to it.key, "alias" to it.alias, "name" to it.name) })
                 put("message_inbox", arr(s.inbox) { mapOf("fingerprint" to it.fingerprint, "source" to it.source, "body" to it.body, "receivedAt" to it.receivedAt, "amountPaise" to it.amountPaise, "type" to it.type.name, "accountSuffix" to it.accountSuffix, "merchant" to it.merchant, "reference" to it.reference, "isUpi" to it.isUpi, "score" to it.score, "status" to it.status) })
             })
@@ -104,6 +106,7 @@ object NativeBackup {
             deleted = rows("deleted_expenses").map { DeletedExpenseEntity(it.l("id"), it.l("originalId"), it.s("name"), it.d("amount"), it.l("time"), TransactionType.valueOf(it.s("type")), it.l("accountId"), it.l("categoryId"), it.l("deletedAt"), it.sn("note"), it.sn("method"), it.sn("upiApp")) },
             settings = root["settings"] as? JsonObject ?: JsonObject(emptyMap()),
             statements = rows("statements").map { StatementEntity(it.l("id"), it.l("accountId"), it.l("statementDate"), it.l("dueDate"), it.d("total"), it.d("minDue"), it.s("source"), it.b("paid")) },
+            smartRules = rows("smart_rules").map { SmartRuleEntity(it.l("id"), it.s("payee"), it.sn("type")?.let(TransactionType::valueOf), it.dn("minAmount"), it.dn("maxAmount"), it.p("accountId")?.longOrNull, it.l("categoryId"), it.b("enabled")) },
             aliases = rows("payee_aliases").map { com.paisaplus.compose.messages.PayeeAliasEntity(it.s("key"), it.s("alias"), it.s("name")) },
             inbox = rows("message_inbox").map { com.paisaplus.compose.messages.MessageInboxEntity(it.s("fingerprint"), it.s("source"), it.s("body"), it.l("receivedAt"), it.l("amountPaise"), TransactionType.valueOf(it.s("type")), it.sn("accountSuffix"), it.sn("merchant"), it.sn("reference"), it.b("isUpi"), it.d("score"), it.s("status")) },
         )
@@ -146,7 +149,7 @@ class BackupManager @Inject constructor(
         Snapshot(
             db.expenses().list(), db.accounts().list(), db.categories().list(),
             db.debts().list(), db.debts().allTransactions(), db.loans().list(),
-            db.recurring().list(), db.deleted().list(), settings.export(), db.payeeAlias().list(), db.statements().list(), db.messageInbox().all(),
+            db.recurring().list(), db.deleted().list(), settings.export(), db.payeeAlias().list(), db.statements().list(), db.messageInbox().all(), db.smartRules().list(),
         )
     }
 
@@ -166,6 +169,7 @@ class BackupManager @Inject constructor(
             db.debts().clear(); db.debts().clearTransactions()
             db.loans().clear(); db.recurring().clear(); db.deleted().clear(); db.statements().clear()
             db.statements().insertAll(s.statements)
+            db.smartRules().clear(); db.smartRules().insertAll(s.smartRules)
             s.accounts.forEach { db.accounts().insert(it) }
             s.categories.forEach { db.categories().insert(it) }
             s.expenses.chunked(500).forEach { db.expenses().insertAll(it) }

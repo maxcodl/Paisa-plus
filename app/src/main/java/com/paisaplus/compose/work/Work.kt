@@ -27,8 +27,14 @@ import com.paisaplus.compose.Routes
 import com.paisaplus.compose.data.AutoPoster
 import com.paisaplus.compose.data.BackupManager
 import com.paisaplus.compose.data.PaisaDatabase
+import com.paisaplus.compose.data.SettingsStore
+import com.paisaplus.compose.messages.AutoAddNotice
+import com.paisaplus.compose.messages.MessageInboxRepository
+import com.paisaplus.compose.messages.ScanLog
+import com.paisaplus.compose.messages.scanSmsHistory
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -59,6 +65,38 @@ class AutoBackupWorker @AssistedInject constructor(
 ) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result =
         runCatching { backup.autoBackup() }.fold({ Result.success() }, { if (runAttemptCount < 3) Result.retry() else Result.failure() })
+}
+
+/** Once a day: reads the last two days of SMS again, so an alert missed live (no notification, access off) is still found. */
+@HiltWorker
+class SmsCheckWorker @AssistedInject constructor(
+    @Assisted ctx: Context,
+    @Assisted params: WorkerParameters,
+    private val inbox: MessageInboxRepository,
+    private val settings: SettingsStore,
+) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val prefs = settings.messages.first()
+        if (!prefs.sms || !prefs.dailyCheck || ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return Result.success()
+        if (ScanLog.running) return Result.retry()
+        val (added, review) = inbox.scanSmsHistory(applicationContext, 2)
+        if (added > 0) com.paisaplus.compose.widget.BalanceWidget.refresh(applicationContext)
+        if (added + review > 0) AutoAddNotice.showCheck(applicationContext, added, review)
+        return Result.success()
+    }
+}
+
+object SmsCheck {
+    /** KEEP at app start; after a new time is picked, [replace] starts the schedule over. */
+    fun schedule(ctx: Context, minuteOfDay: Int, replace: Boolean = false) {
+        val now = java.time.LocalDateTime.now()
+        val today = now.toLocalDate().atTime(minuteOfDay / 60, minuteOfDay % 60)
+        val at = if (today.isAfter(now)) today else today.plusDays(1)
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
+            "sms-check-daily", if (replace) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE else ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SmsCheckWorker>(1, TimeUnit.DAYS).setInitialDelay(Duration.between(now, at)).build(),
+        )
+    }
 }
 
 /** recurring_service.dart reschedule: one pending notification per remind rule, 9:00 on its next date. */

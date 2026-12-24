@@ -99,6 +99,8 @@ data class WidgetPrefs(val style: WidgetStyle = WidgetStyle.APP, val opacity: Fl
 data class MessagePrefs(
     val sms: Boolean = true, val gmail: Boolean = true, val wifiOnly: Boolean = true, val autoAdd: Boolean = true,
     val apps: Set<String> = com.paisaplus.compose.messages.AutoAdd.bankAppPackages,
+    /** Scan the last two days of SMS once a day at [dailyMinute] (minutes after midnight), for alerts that were missed live. */
+    val dailyCheck: Boolean = true, val dailyMinute: Int = 20 * 60,
 )
 
 enum class UpdateFrequency(val days: Int) { OFF(0), DAILY(1), WEEKLY(7), MONTHLY(30) }
@@ -157,6 +159,8 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
     private val msgGmailKey = booleanPreferencesKey("key_msg_gmail")
     private val modelWifiKey = booleanPreferencesKey("key_model_wifi_only")
     private val msgAutoKey = booleanPreferencesKey("key_msg_auto_add")
+    private val msgDailyKey = booleanPreferencesKey("key_msg_daily_check")
+    private val msgDailyMinuteKey = intPreferencesKey("key_msg_daily_minute")
     private val autoRepairKey = booleanPreferencesKey("key_auto_add_repaired_v1")
     private val updFreqKey = stringPreferencesKey("key_update_frequency")
     private val updBetaKey = booleanPreferencesKey("key_update_beta")
@@ -202,8 +206,8 @@ class SettingsStore @Inject constructor(@ApplicationContext private val ctx: Con
     suspend fun setBalanceModes(m: List<BalanceMode>) = ctx.store.edit { it[balanceModesKey] = BalanceMode.format(m) }
 
     private val msgAppsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("key_msg_apps")
-    val messages = ctx.store.data.map { MessagePrefs(it[msgSmsKey] ?: true, it[msgGmailKey] ?: true, it[modelWifiKey] ?: true, it[msgAutoKey] ?: true, it[msgAppsKey] ?: com.paisaplus.compose.messages.AutoAdd.bankAppPackages) }
-    suspend fun setMessages(m: MessagePrefs) = ctx.store.edit { it[msgSmsKey] = m.sms; it[msgGmailKey] = m.gmail; it[modelWifiKey] = m.wifiOnly; it[msgAutoKey] = m.autoAdd; it[msgAppsKey] = m.apps }
+    val messages = ctx.store.data.map { MessagePrefs(it[msgSmsKey] ?: true, it[msgGmailKey] ?: true, it[modelWifiKey] ?: true, it[msgAutoKey] ?: true, it[msgAppsKey] ?: com.paisaplus.compose.messages.AutoAdd.bankAppPackages, it[msgDailyKey] ?: true, it[msgDailyMinuteKey] ?: (20 * 60)) }
+    suspend fun setMessages(m: MessagePrefs) = ctx.store.edit { it[msgSmsKey] = m.sms; it[msgGmailKey] = m.gmail; it[modelWifiKey] = m.wifiOnly; it[msgAutoKey] = m.autoAdd; it[msgAppsKey] = m.apps; it[msgDailyKey] = m.dailyCheck; it[msgDailyMinuteKey] = m.dailyMinute }
 
     private val rechargeCatKey = booleanPreferencesKey("key_cat_recharge_v1")
     val rechargeCategoryAdded = ctx.store.data.map { it[rechargeCatKey] ?: false }

@@ -100,6 +100,7 @@ fun PaymentsInboxScreen(app: AppViewModel, onBack: () -> Unit, onOpenTx: (Long) 
     val fallback = remember(d.categories) { fallbackCategoryIds(d.categories) }
     val untagged = remember(d.expenses, fallback) { d.expenses.filter { needsTagging(it, fallback) }.sortedByDescending { it.time } }
     val accounts = remember(d.accounts) { d.accounts.map { it.account } }
+    val rules by app.smartRules.collectAsStateWithLifecycle()
     fun accessOn() = ctx.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(ctx, BankNotificationListener::class.java))
     var access by remember { mutableStateOf(accessOn()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = accessOn() }
@@ -126,7 +127,7 @@ fun PaymentsInboxScreen(app: AppViewModel, onBack: () -> Unit, onOpenTx: (Long) 
             if (pending.isEmpty() && untagged.isEmpty()) item { EmptyState(Icons.Rounded.DoneAll, str(R.string.nothing_to_review)) }
             if (pending.isNotEmpty()) {
                 item { ListHeader(str(R.string.new_payments_x, pending.size)) }
-                items(pending, key = { it.fingerprint }) { row -> ReviewCard(row, accounts, d.categories, d.expenses, inbox) }
+                items(pending, key = { it.fingerprint }) { row -> ReviewCard(row, accounts, d.categories, d.expenses, rules, inbox) }
             }
             if (untagged.isNotEmpty()) {
                 item { ListHeader(str(R.string.needs_tagging_x, untagged.size)) }
@@ -186,7 +187,7 @@ private fun <T> PickChip(label: String, options: List<T>, name: (T) -> String, o
  * account and category chips pre-filled from the alert and payee history, then Dismiss / Save.
  */
 @Composable
-private fun ReviewCard(row: MessageInboxEntity, accounts: List<AccountEntity>, categories: List<CategoryEntity>, history: List<ExpenseEntity>, vm: MessageInboxViewModel) {
+private fun ReviewCard(row: MessageInboxEntity, accounts: List<AccountEntity>, categories: List<CategoryEntity>, history: List<ExpenseEntity>, rules: List<com.paisaplus.compose.data.SmartRuleEntity>, vm: MessageInboxViewModel) {
     val guessAccount = remember(row.fingerprint, accounts) { AutoAdd.account(accounts, row.accountSuffix, row.body)?.id ?: 0L }
     val merchant = remember(row.fingerprint) { (com.paisaplus.compose.messages.BankMessageParser.parse(row.body) as? com.paisaplus.compose.messages.MessageParseResult.Candidate)?.transaction?.merchant ?: row.merchant }
     // A card repayment is two alerts: this one and the other side, a bank (card credit) or a card (bank debit), paired on Save.
@@ -202,7 +203,10 @@ private fun ReviewCard(row: MessageInboxEntity, accounts: List<AccountEntity>, c
     var name by rememberSaveable(row.fingerprint) { mutableStateOf(if (pair != null) accounts.firstOrNull { it.id == pair.third }?.name.orEmpty() else AutoAdd.complete(AutoAdd.payee(merchant, row.body), history.map { it.name }.toSet()) ?: merchant.orEmpty()) }
     // A repayment is named after the account on the other side.
     LaunchedEffect(otherId) { if (pair != null) accounts.firstOrNull { it.id == otherId }?.let { name = it.name } }
-    val guessCategory = remember(row.fingerprint, categories) { AutoAdd.category(name, row.body, categories, history)?.id ?: 0L }
+    val guessCategory = remember(row.fingerprint, categories, rules) {
+        val rule = if (pair != null) null else com.paisaplus.compose.data.SmartRules.match(rules, name, row.amountPaise / 100.0, row.type, guessAccount)
+        rule?.categoryId ?: AutoAdd.category(name, row.body, categories, history)?.id ?: 0L
+    }
     var accountId by rememberSaveable(row.fingerprint, guessAccount) { mutableStateOf(guessAccount) }
     var categoryId by rememberSaveable(row.fingerprint, guessCategory) { mutableStateOf(guessCategory) }
     var expanded by rememberSaveable(row.fingerprint) { mutableStateOf(false) }

@@ -13,6 +13,7 @@ import com.paisaplus.compose.data.ExpenseEntity
 import com.paisaplus.compose.data.groupKey
 import com.paisaplus.compose.data.ExpenseRepository
 import com.paisaplus.compose.data.SettingsStore
+import com.paisaplus.compose.data.SmartRules
 import com.paisaplus.compose.data.PaisaDatabase
 import com.paisaplus.compose.data.TransactionType
 import kotlinx.coroutines.flow.Flow
@@ -115,11 +116,20 @@ class MessageInboxRepository @Inject constructor(
     /**
      * Parses one alert. Every candidate is recorded once (by fingerprint), then [settle]d: already in the ledger
      * leaves Review, a recognised account is added (Settings › SMS & AI › Add automatically), anything else waits.
+     * [sender]: who sent it; when known, a payment-like message that can't be read is kept for Settings › SMS & AI › Unread messages.
      * [scan]: from the SMS history scan, where duplicates are judged per day.
      */
-    suspend fun receive(body: String, source: String, receivedAt: Long, scan: Boolean = false): String {
+    suspend fun receive(body: String, source: String, receivedAt: Long, scan: Boolean = false, sender: String? = null): String {
         val result = BankMessageParser.parse(body)
-        if (result is MessageParseResult.Ignored) return StatementParser.parse(body)?.let { applyStatement(it, receivedAt) } ?: result.reason
+        if (result is MessageParseResult.Ignored) {
+            StatementParser.parse(body)?.let { return applyStatement(it, receivedAt) }
+            if (sender != null && looksLikePaymentText(body) && !BankMessageParser.knownNotPayment(body)) {
+                db.unreadMessages().insert(UnreadMessageEntity(unreadKey(body), sender.take(100), body, receivedAt, result.reason))
+                db.unreadMessages().trim()
+            }
+            return result.reason
+        }
+        db.unreadMessages().delete(unreadKey(body)) // an older version couldn't read it
         val p = (result as MessageParseResult.Candidate).transaction
         // Alerts saved before the 10-minute window have the one-day fingerprint: the same SMS (within 30 min) keeps it.
         val legacy = messageFingerprint(body, p, receivedAt, legacy = true)
@@ -297,7 +307,10 @@ class MessageInboxRepository @Inject constructor(
         if (parsed.hasLink) { ScanLog.note("message has a link"); return ADDED_TO_REVIEW }
         if (!settings.messages.first().autoAdd || settings.money.first().currency != "INR") { ScanLog.note("adding automatically is off"); return ADDED_TO_REVIEW }
         if (name == null) { ScanLog.note("no payee name"); return ADDED_TO_REVIEW }
-        val category = AutoAdd.category(name, row.body, db.categories().list(), db.expenses().list(), transfer) ?: run { ScanLog.note("no category fits"); return ADDED_TO_REVIEW }
+        val categories = db.categories().list()
+        val rule = if (transfer) null else SmartRules.match(db.smartRules().list(), name, row.amountPaise / 100.0, row.type, account.id)
+        val category = categories.firstOrNull { it.id == rule?.categoryId }
+            ?: AutoAdd.category(name, row.body, categories, db.expenses().list(), transfer) ?: run { ScanLog.note("no category fits"); return ADDED_TO_REVIEW }
         val added = confirm(fingerprint, account.id, category.id, name, auto = true, app = hint?.takeUnless { transfer }?.let { appOf(it.source) })
         if (added == 0L) return DUPLICATE
         if (notify) AutoAddNotice.show(ctx, added, name, row.amountPaise / 100.0, row.type, account.name)
@@ -479,19 +492,31 @@ class MessageInboxRepository @Inject constructor(
             val day = java.time.Instant.ofEpochMilli(row.receivedAt).atZone(zone).toLocalDate()
             day.atStartOfDay(zone).toInstant().toEpochMilli() to day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
         } else row.receivedAt - 30 * 60_000L to row.receivedAt + 30 * 60_000L
-        return db.expenses().hasSimilar(accountId, row.type, row.amountPaise / 100.0, from, to).also { if (it) ScanLog.note("same account, direction and amount saved nearby in time") }
+        return similarSaved(row, accountId, from, to).also { if (it) ScanLog.note("same account, direction and amount saved nearby in time") }
+    }
+
+    /** An entry with this account, direction and amount in [from]..[to] that may be this alert's payment. One carrying a bank reference is a different payment (its own reference was checked). */
+    private suspend fun similarSaved(row: MessageInboxEntity, accountId: Long, from: Long, to: Long): Boolean {
+        val kept = AutoAdd.aliasFor(db.payeeAlias().list(), row.merchant)
+        return db.expenses().near(listOf(accountId), row.type, row.amountPaise / 100.0, from, to)
+            .any { AutoAdd.savedRef(it.note) == null && !AutoAdd.isAnotherPayment(it, row.type, row.source, row.reference, row.merchant, kept) }
     }
 
     /**
      * Something that may be this payment is already saved: same amount and direction within 3 days on any account
      * (a statement's posting date, a card of the same group, or the bank side of a card bill payment). Not certain
-     * enough to drop the alert, but enough to never add it unattended.
+     * enough to drop the alert, but enough to never add it unattended. Payments known to be different ([AutoAdd.isAnotherPayment]) don't count.
      */
     private suspend fun nearMatch(row: MessageInboxEntity): Boolean {
         val amount = row.amountPaise / 100.0
         val days3 = 3 * 86_400_000L
-        return db.expenses().hasAmountNear(amount, row.receivedAt - days3, row.receivedAt + days3)
+        val kept = AutoAdd.aliasFor(db.payeeAlias().list(), row.merchant)
+        return db.expenses().amountNear(amount, row.receivedAt - days3, row.receivedAt + days3)
+            .any { !AutoAdd.isAnotherPayment(it, row.type, row.source, row.reference, row.merchant, kept) }
     }
+
+    fun unread() = db.unreadMessages().all()
+    suspend fun dismissUnread(id: String) = db.unreadMessages().dismiss(id)
 
     suspend fun dismiss(id: String) = db.messageInbox().finish(id, "DISMISSED")
 
@@ -512,7 +537,7 @@ class MessageInboxRepository @Inject constructor(
         require(db.categories().list().any { it.id == categoryId }) { "Choose an existing category" }
         require(name.isNotBlank()) { "Enter a payee name" }
         val amount = row.amountPaise / 100.0
-        if (db.expenses().hasSimilar(accountId, row.type, amount, row.receivedAt - 300_000L, row.receivedAt + 300_000L)) {
+        if (similarSaved(row, accountId, row.receivedAt - 300_000L, row.receivedAt + 300_000L)) {
             db.messageInbox().finish(id, "DUPLICATE")
             return@withTransaction 0L
         }

@@ -141,16 +141,17 @@ private fun HeroFrame(bg: Color, fg: Color, spoken: String, modifier: Modifier, 
 fun AccountEntity.last4Label() = number.takeLast(4).ifBlank { null }?.let { "•••• $it" } ?: name
 
 /** A joint card (limitGroup): combined outstanding, owed + EMI, available of the shared limit, and its cards. */
-/** A bank bill reads "Pay by <due>"; the app's own estimate says so and shows "≈". */
+/** A bank bill reads "Pay by <due>"; the app's own estimate reads "Next bill <statement day> · pay by <due>" with "≈". */
 @Composable
 fun BillRow(b: com.paisaplus.compose.data.NextBill, hidden: Boolean, fg: Color) {
-    val day = (b.due ?: b.date).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+    val dayFmt = java.time.format.DateTimeFormatter.ofPattern("d MMM")
+    val day = (b.due ?: b.date).format(dayFmt)
     val amount = moneyOrHidden(b.total.coerceAtLeast(0.0), hidden)
     val pastDue = b.actual && (b.due ?: b.date) < java.time.LocalDate.now()
     if (pastDue && b.minPaid) InfoRow(str(R.string.left_from_x, day), amount, fg, bold = true)
     else if (pastDue) InfoRow(str(R.string.overdue_since_x, day), amount, fg, bold = true)
     else if (b.actual) InfoRow(str(R.string.pay_by_x, day), amount, fg, bold = true)
-    else InfoRow(str(R.string.next_bill_x_estimate, day), "≈ $amount", fg)
+    else InfoRow(str(R.string.next_bill_x_pay_by_x, b.statementDate.format(dayFmt), day), "≈ $amount", fg)
 }
 
 /** One fact on the card: label left, amount right. */

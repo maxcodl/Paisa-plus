@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.automirrored.rounded.Rule
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.QuestionMark
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.NewReleases
@@ -29,7 +32,11 @@ import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -64,6 +71,7 @@ import com.paisaplus.compose.ui.components.TintCard
 /** Scan ranges in days; 0 = every message on the phone. */
 private val scanDays = listOf(7, 30, 90, 365, 0)
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 /** Settings › SMS & AI: notification access, sources, past-SMS scan, the optional on-device model, and the review inbox. */
 @Composable
 fun AutomationSection(app: AppViewModel, open: (String) -> Unit, inbox: MessageInboxViewModel = hiltViewModel()) {
@@ -76,6 +84,9 @@ fun AutomationSection(app: AppViewModel, open: (String) -> Unit, inbox: MessageI
     var access by remember { mutableStateOf(accessGranted()) }
     var sms by remember { mutableStateOf(smsGranted()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = accessGranted(); sms = smsGranted() }
+    val unread by inbox.unread.collectAsStateWithLifecycle()
+    var pickTime by remember { mutableStateOf(false) }
+    val askSmsForCheck = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { sms = it }
     var days by remember { mutableIntStateOf(90) }
     val askSms = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> sms = ok; if (ok) inbox.scanSms(days) }
 
@@ -107,6 +118,7 @@ fun AutomationSection(app: AppViewModel, open: (String) -> Unit, inbox: MessageI
         ListHeader(str(R.string.when_a_payment_is_found))
         ListGroup {
             item { SwitchRow(Icons.Rounded.AutoMode, 4, str(R.string.add_automatically), str(R.string.add_automatically_summary), prefs.autoAdd) { app.setMessagePrefs(prefs.copy(autoAdd = it)) } }
+            item { LinkRow(Icons.AutoMirrored.Rounded.Rule, 2, str(R.string.smart_rules), str(R.string.smart_rules_summary)) { open(Routes.SMART_RULES) } }
         }
 
         ListHeader(str(R.string.sources))
@@ -133,6 +145,16 @@ fun AutomationSection(app: AppViewModel, open: (String) -> Unit, inbox: MessageI
                     OutlinedButton({ open(Routes.SCAN_LOG) }, Modifier.fillMaxWidth()) { Text(str(R.string.scan_log)) }
                 }
             }
+            item {
+                SwitchRow(Icons.Rounded.EventRepeat, 1, str(R.string.daily_check), str(R.string.daily_check_summary), prefs.dailyCheck && sms) {
+                    app.setMessagePrefs(prefs.copy(dailyCheck = it))
+                    if (it && !sms) askSmsForCheck.launch(Manifest.permission.READ_SMS)
+                }
+            }
+            if (prefs.dailyCheck && sms) item {
+                LinkRow(Icons.Rounded.Schedule, 3, str(R.string.daily_check_time), java.time.LocalTime.of(prefs.dailyMinute / 60, prefs.dailyMinute % 60).format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))) { pickTime = true }
+            }
+            item { LinkRow(Icons.Rounded.QuestionMark, 0, str(R.string.unread_messages), str(R.string.x_messages_not_read, unread.size)) { open(Routes.UNREAD_MESSAGES) } }
         }
 
         ListHeader(str(R.string.on_device_ai))
@@ -141,6 +163,16 @@ fun AutomationSection(app: AppViewModel, open: (String) -> Unit, inbox: MessageI
         }
         Spacer(Modifier.height(8.dp))
         OptionalModelCard()
+    }
+
+    if (pickTime) {
+        val s = rememberTimePickerState(prefs.dailyMinute / 60, prefs.dailyMinute % 60)
+        AlertDialog(
+            onDismissRequest = { pickTime = false },
+            confirmButton = { TextButton({ app.setDailyMinute(s.hour * 60 + s.minute); pickTime = false }) { Text(str(R.string.ok)) } },
+            dismissButton = { TextButton({ pickTime = false }) { Text(str(R.string.cancel)) } },
+            text = { TimePicker(s) },
+        )
     }
 }
 

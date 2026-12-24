@@ -35,4 +35,21 @@ object AutoAddNotice {
             .setSmallIcon(R.drawable.ic_stat_paisa).setContentTitle(title).setContentText(account)
             .setContentIntent(open).setAutoCancel(true).build())
     }
+
+    /** What the daily SMS check found; tapping it opens Review. */
+    fun showCheck(ctx: Context, added: Int, review: Int) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, str(R.string.auto_added_transactions), NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            ctx, CHECK_ID,
+            Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN, com.paisaplus.compose.Routes.PAYMENTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        nm.notify(CHECK_ID, NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_paisa).setContentTitle(str(R.string.daily_check)).setContentText(str(R.string.daily_check_found_x, added, review))
+            .setContentIntent(open).setAutoCancel(true).build())
+    }
+
+    private const val CHECK_ID = 3_000_001
 }

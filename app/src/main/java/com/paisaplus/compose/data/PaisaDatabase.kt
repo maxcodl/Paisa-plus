@@ -41,10 +41,6 @@ interface ExpenseDao {
     @Query("SELECT accountId, SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END) AS total FROM expenses GROUP BY accountId")
     suspend fun sums(): List<AccountSum>
 
-    // An entry carrying another bank reference ("Ref …") is a different payment of the same amount, not this one.
-    @Query("SELECT EXISTS(SELECT 1 FROM expenses WHERE accountId = :accountId AND type = :type AND amount = :amount AND time BETWEEN :from AND :to AND (note IS NULL OR note NOT LIKE '%Ref %'))")
-    suspend fun hasSimilar(accountId: Long, type: TransactionType, amount: Double, from: Long, to: Long): Boolean
-
     /** The entry an alert already produced or was matched to: same account, direction and amount, stamped with the alert's time. */
     @Query("SELECT * FROM expenses WHERE accountId = :accountId AND type = :type AND abs(amount - :amount) < 0.005 AND time = :time LIMIT 1")
     suspend fun atTime(accountId: Long, type: TransactionType, amount: Double, time: Long): ExpenseEntity?
@@ -55,8 +51,9 @@ interface ExpenseDao {
     @Query("SELECT EXISTS(SELECT 1 FROM expenses WHERE note LIKE '%' || :text || '%')")
     suspend fun hasNote(text: String): Boolean
 
-    @Query("SELECT EXISTS(SELECT 1 FROM expenses WHERE abs(amount - :amount) < 0.005 AND time BETWEEN :from AND :to)")
-    suspend fun hasAmountNear(amount: Double, from: Long, to: Long): Boolean
+    /** Any transaction of this amount in [from]..[to], on any account and in either direction. */
+    @Query("SELECT * FROM expenses WHERE abs(amount - :amount) < 0.005 AND time BETWEEN :from AND :to")
+    suspend fun amountNear(amount: Double, from: Long, to: Long): List<ExpenseEntity>
 
     /** Oldest transaction on the account that you entered or imported (not one made from a bank alert): its start. */
     @Query("SELECT MIN(time) FROM expenses WHERE accountId = :accountId AND (note IS NULL OR (note NOT LIKE 'Reviewed%' AND note NOT LIKE 'Auto-added%' AND note NOT LIKE 'Added from%'))")
@@ -248,10 +245,11 @@ interface StatementDao {
         ExpenseEntity::class, AccountEntity::class, CategoryEntity::class,
         DebtEntity::class, DebtTransactionEntity::class, LoanEntity::class,
         RecurringRuleEntity::class, DeletedExpenseEntity::class, MessageInboxEntity::class, com.paisaplus.compose.messages.PayeeAliasEntity::class,
+        SmartRuleEntity::class, com.paisaplus.compose.messages.UnreadMessageEntity::class,
     ],
-    version = 12,
+    version = 13,
     // accounts.statementDay, accounts.network, expenses/deleted_expenses .note, then .method + .upiApp, then payee_alias
-    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12)],
+    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13)],
 )
 abstract class PaisaDatabase : RoomDatabase() {
     abstract fun payeeAlias(): com.paisaplus.compose.messages.PayeeAliasDao
@@ -264,6 +262,8 @@ abstract class PaisaDatabase : RoomDatabase() {
     abstract fun recurring(): RecurringDao
     abstract fun deleted(): DeletedExpenseDao
     abstract fun statements(): StatementDao
+    abstract fun smartRules(): SmartRuleDao
+    abstract fun unreadMessages(): com.paisaplus.compose.messages.UnreadMessageDao
 }
 
 @Module

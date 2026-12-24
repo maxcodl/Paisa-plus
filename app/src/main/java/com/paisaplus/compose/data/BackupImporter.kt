@@ -141,6 +141,7 @@ class BackupImporter @Inject constructor(private val db: PaisaDatabase, private 
         db.withTransaction {
             db.messageInbox().clear()
             db.payeeAlias().clear()
+            db.smartRules().clear() // they point at the replaced categories
             db.expenses().clear()
             db.accounts().clear()
             db.categories().clear()

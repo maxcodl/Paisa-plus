@@ -19,6 +19,7 @@ class MessageInboxViewModel @Inject constructor(
     private val inbox: MessageInboxRepository,
 ) : ViewModel() {
     val pending = inbox.pending().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val unread = inbox.unread().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     var feedback by mutableStateOf<String?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -38,6 +39,7 @@ class MessageInboxViewModel @Inject constructor(
     /** Settings › SMS & AI › Scan past SMS (needs READ_SMS, asked by the screen). */
     fun scanSms(days: Int) = run { inbox.scanSmsHistory(ctx, days).let { c -> com.paisaplus.compose.str(com.paisaplus.compose.R.string.sms_scan_result_v, c[4], c[0], c[1], c[2] + c[3]) } }
     fun dismissAll() = run { com.paisaplus.compose.str(com.paisaplus.compose.R.string.dismissed_x, inbox.dismissAll()) }
+    fun dismissUnread(id: String) { viewModelScope.launch { inbox.dismissUnread(id) } }
     fun dismiss(id: String) = run { inbox.dismiss(id); "Message dismissed" }
     fun confirm(id: String, account: Long, category: Long, name: String) = run {
         com.paisaplus.compose.str(if (inbox.confirm(id, account, category, name) > 0) com.paisaplus.compose.R.string.transaction_saved else com.paisaplus.compose.R.string.already_in_transactions)

@@ -173,4 +173,26 @@ class AutoAddTest {
         assertEquals(1L, AutoAdd.category("swiggy", "", cats, history)?.id)
         assertEquals(2L, AutoAdd.category("New Shop", "", cats, history)?.id)
     }
+
+    /** Two equal payments a minute apart: the second was dropped as a duplicate of the first. */
+    @Test fun sameAmountToSomeoneElseIsAnotherPayment() {
+        fun saved(note: String?, name: String = "Asha Example") = ExpenseEntity(1, name, 50.0, 0, TransactionType.EXPENSE, 1, 1, note)
+        fun other(e: ExpenseEntity, source: String = "SMS", ref: String? = null, merchant: String? = "CITY METRO RAIL", kept: String? = null, type: TransactionType = TransactionType.EXPENSE) =
+            AutoAdd.isAnotherPayment(e, type, source, ref, merchant, kept)
+        assertEquals(true, other(saved("Auto-added from SMS")))
+        assertEquals(true, other(saved("Added from SMS")))
+        assertEquals(true, other(saved("Reviewed SMS alert")))
+        assertEquals(true, other(saved("Auto-added from SMS; Ref 1000001"), ref = "1000002", merchant = "ASHA EXAMPLE"))
+        assertEquals(false, other(saved("Auto-added from SMS; Ref 1000001"), ref = "1000001"))
+        // Saved by an older version from "Reference Number …": not a reference, so the same payee may be the same payment.
+        assertNull(AutoAdd.savedRef("Auto-added from SMS; Ref NUMBER"))
+        assertEquals(false, other(saved("Auto-added from SMS; Ref NUMBER"), ref = "1000001", merchant = "ASHA EXAMPLE"))
+        // May be the same payment: same payee, no usable name, kept under that name, another source, the other direction, or your own entry.
+        assertEquals(false, other(saved("Auto-added from SMS"), merchant = "ASHA EXAMPLE"))
+        assertEquals(false, other(saved("Auto-added from SMS"), merchant = null))
+        assertEquals(false, other(saved("Auto-added from SMS", "Office commute"), kept = "Office commute"))
+        assertEquals(false, other(saved("Auto-added from SMS"), source = "Gmail"))
+        assertEquals(false, other(saved("Auto-added from SMS"), type = TransactionType.INCOME))
+        assertEquals(false, other(saved(null)))
+    }
 }

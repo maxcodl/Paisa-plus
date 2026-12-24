@@ -26,7 +26,7 @@ fun creditUsage(a: AccountEntity, all: List<AccountEntity>, loans: List<LoanEnti
 }
 
 /**
- * [date] = statement date (estimate) or due date (bank statement). [due] = payment due date when known.
+ * [date] = last day of the cycle (estimate) or due date (bank statement). [statementDate] = the day the bill comes out. [due] = payment due date when known.
  * [actual] = [charges] is the bank's statement total, not an estimate. [estimate] = what the app computed for the same cycle.
  */
 data class NextBill(
@@ -83,7 +83,8 @@ fun nextBill(
         val charges = cycle.sumOf { it.amount } - chargedPurchases(loans, setOf(a.name), cycle)
         val emi = inCycle.sumOf { it.emi }
         val due = a.dueDay?.let { d -> clampDay(YearMonth.from(next).let { ym -> if (d > next.dayOfMonth) ym else ym.plusMonths(1) }, d) } ?: next.plusDays(20)
-        NextBill(next, charges, emi, due = due)
+        // Billed on the statement day itself; a cycle closed at month end for a statement on the 1st is billed the day after.
+        NextBill(next, charges, emi, due = due, statementDate = if (a.statementDay == 1) next.plusDays(1) else next)
     }
     // An unpaid statement stays open past its due date (overdue is still owed) until payments after it cover it.
     fun openOf(c: AccountEntity) = statements.filter { it.accountId == c.id && !it.paid }

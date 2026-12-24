@@ -71,7 +71,7 @@ fun StatementScreen(vm: AppViewModel, accountId: Long, onBack: () -> Unit, onPay
                         if (bill == null) Text(str(R.string.statement_and_due))
                         else {
                             Text(money(bill.total), style = MaterialTheme.typography.headlineMedium)
-                            Text(if (bill.actual) str(R.string.statement_total) else str(R.string.next_bill_est_on_x, bill.date.format(dayFmt)))
+                            Text(if (bill.actual) str(R.string.statement_total) else str(R.string.next_bill_est_on_x, bill.statementDate.format(dayFmt)))
                             bill.due?.let { Text(str(R.string.payment_due_date) + ": " + it.format(dayFmt)) }
                             if (bill.minDue > 0) Text(str(R.string.minimum_due) + ": " + money(bill.minDue))
                             if (bill.minPaid) Text(str(R.string.minimum_paid_x_left, money(bill.total)))
