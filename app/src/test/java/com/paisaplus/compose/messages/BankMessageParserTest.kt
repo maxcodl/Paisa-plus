@@ -122,7 +122,7 @@ class BankMessageParserTest {
     /** "Reference Number 1000…" once gave every alert the reference NUMBER, so the second payment of an amount looked already seen. */
     @Test fun referenceIsNeverAWord() {
         fun alert(tail: String) = "ICICI Bank Acct XX000 debited with Rs 50.00 on 01-Jan-26 at 10:00:00 for payment to CITY METRO RAIL from UPI Lite. $tail"
-        listOf("UPI Reference Number 100000000002", "UPI Ref No is 100000000002", "UPI Ref No. 100000000002", "UPI:100000000002.", "RRN 100000000002").forEach {
+        listOf("UPI Ref. No.: 100000000002. Call 10000000 for dispute.", "UPI Reference Number 100000000002", "UPI Ref No is 100000000002", "UPI Ref No. 100000000002", "UPI:100000000002.", "RRN 100000000002").forEach {
             assertEquals(it, "100000000002", parsed(alert(it)).reference)
         }
         assertNull(parsed(alert("Reference details in the app")).reference)
@@ -132,5 +132,17 @@ class BankMessageParserTest {
         assertFalse(looksLikePaymentText("Get a loan of Rs 50000 credited today"))
         assertTrue(BankMessageParser.knownNotPayment("OTP 123456 for payment of Rs 50"))
         assertEquals("Rs 00.00 from XX000", hideDigits("Rs 50.00 from XX111"))
+    }
+
+    /** ICICI's "UPI Ref. No.:" went unread up to 0.11.0; alerts saved then must be recognised by a scan, not added again. */
+    @Test fun alertSavedWithoutItsReferenceIsStillRecognised() {
+        fun alert(payee: String, ref: String) = "ICICI Bank Savings Account XX000 is debited for Rs 50.00 on 01-Jan-26 at 10:00:00 for payment to $payee from UPI App. UPI Ref. No.: $ref. Call 10000000 for dispute."
+        val a = alert("ASHA EXAMPLE", "100000000001"); val b = alert("CITY METRO RAIL", "100000000002")
+        val at = 1_800_000_000_000L
+        assertEquals("100000000001", parsed(a).reference)
+        assertFalse(messageFingerprint(a, parsed(a), at) == messageFingerprint(b, parsed(b), at))
+        val saved = messageFingerprint(a, parsed(a).copy(reference = null), at)
+        assertTrue(saved in fingerprintsWithoutReference(a, parsed(a), at + 9 * 60_000L))
+        assertFalse(saved in fingerprintsWithoutReference(b, parsed(b), at))
     }
 }

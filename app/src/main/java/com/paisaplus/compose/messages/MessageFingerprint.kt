@@ -14,3 +14,10 @@ fun messageFingerprint(body: String, p: ParsedBankMessage, receivedAt: Long, leg
         ?: "text:${if (legacy) Instant.ofEpochMilli(receivedAt).atOffset(ZoneOffset.UTC).toLocalDate() else receivedAt / 600_000L}:${body.lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ").trim()}"
     return MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 }
+
+/**
+ * The fingerprints alert [body] had if a version that couldn't read its reference saved it. The text holds the reference, so
+ * the same words are the same alert; the neighbouring windows cover the gap between the live copy's time and the SMS's own.
+ */
+fun fingerprintsWithoutReference(body: String, p: ParsedBankMessage, receivedAt: Long): List<String> =
+    listOf(0L, -600_000L, 600_000L).map { messageFingerprint(body, p.copy(reference = null), receivedAt + it) }

@@ -133,7 +133,10 @@ class MessageInboxRepository @Inject constructor(
         val p = (result as MessageParseResult.Candidate).transaction
         // Alerts saved before the 10-minute window have the one-day fingerprint: the same SMS (within 30 min) keeps it.
         val legacy = messageFingerprint(body, p, receivedAt, legacy = true)
-        val fingerprint = if (p.reference == null && db.messageInbox().get(legacy)?.let { kotlin.math.abs(it.receivedAt - receivedAt) < 30 * 60_000L } == true) legacy else messageFingerprint(body, p, receivedAt)
+        val fingerprint = when {
+            p.reference != null -> fingerprintsWithoutReference(body, p, receivedAt).firstOrNull { db.messageInbox().get(it) != null }
+            else -> legacy.takeIf { db.messageInbox().get(it)?.let { row -> kotlin.math.abs(row.receivedAt - receivedAt) < 30 * 60_000L } == true }
+        } ?: messageFingerprint(body, p, receivedAt)
         val inserted = db.withTransaction {
             val id = db.messageInbox().insert(MessageInboxEntity(
                 fingerprint, source.take(100), body, receivedAt,
