@@ -76,6 +76,12 @@ object AutoAdd {
         return known.filter { it.length > name.length && it.startsWith(name, ignoreCase = true) }.distinctBy { it.lowercase(Locale.ROOT) }.singleOrNull() ?: name
     }
 
+    /** [name] is the whole of a [saved] name that was cut short; statements may drop its spaces too ("Exampleshopp" → "Example Shopping"). */
+    fun completes(name: String, saved: String): Boolean {
+        fun joined(s: String) = s.filterNot(Char::isWhitespace)
+        return joined(name).length > joined(saved).length && joined(name).startsWith(joined(saved), ignoreCase = true)
+    }
+
     /** Alert and saved-entry names refer to the same payee: letters only, either one starts the other ("BARKATH RESTAUR" ~ "Barkath Restaurant"). */
     fun sameName(a: String?, b: String?): Boolean {
         fun norm(s: String?) = s.orEmpty().lowercase(Locale.ROOT).filter(Char::isLetter)

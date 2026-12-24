@@ -1,4 +1,8 @@
 # Changelog
+## Unreleased
+
+- Payee names cut short by a statement are completed from the bank alert even when the statement dropped the spaces
+
 ## 0.12.0-beta1
 
 - A second payment of the same amount soon after the first is no longer dropped when it went to someone else

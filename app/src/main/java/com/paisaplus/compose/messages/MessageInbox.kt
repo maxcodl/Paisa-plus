@@ -406,7 +406,7 @@ class MessageInboxRepository @Inject constructor(
         val method = e.method ?: AutoAdd.method(row.body, row.isUpi)
         val app = e.upiApp ?: hint?.let { appOf(it.source) } ?: if (method == "UPI") AutoAdd.upiApp(row.body)?.name else null
         // Statements say "UPI q6922…" or cut names at 10 characters ("Cochin Caf"): the alert's fuller name wins.
-        val finalName = if (name != null && (AutoAdd.crypticName(e.name) || (name.length > e.name.length && name.startsWith(e.name, ignoreCase = true)))) name else e.name
+        val finalName = if (name != null && (AutoAdd.crypticName(e.name) || AutoAdd.completes(name, e.name))) name else e.name
         if (!AutoAdd.crypticName(finalName)) learn(finalName, row.merchant, hint?.merchant)
         expenses.update(e.copy(
             time = row.receivedAt,
@@ -447,7 +447,7 @@ class MessageInboxRepository @Inject constructor(
                 listOf("Auto-added", "Added from", "Reviewed").any { e.note?.startsWith(it) == true }
         }.forEach { e ->
             val full = AutoAdd.complete(AutoAdd.payee(h.payee, ""), known)
-            val better = full != null && (AutoAdd.crypticName(e.name) || full.startsWith(e.name, ignoreCase = true))
+            val better = full != null && (AutoAdd.crypticName(e.name) || AutoAdd.completes(full, e.name))
             expenses.update(e.copy(method = "UPI", upiApp = app.name, name = if (better) full else e.name))
             learn(if (better) full else e.name, h.payee, e.name)
         }

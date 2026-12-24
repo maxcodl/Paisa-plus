@@ -52,6 +52,14 @@ class AutoAddTest {
         assertNull(AutoAdd.aliasFor(list, null))
     }
 
+    @Test fun fullerNameReplacesACutOne() {
+        assertEquals(true, AutoAdd.completes("Example Shopping", "Exampleshopp"))
+        assertEquals(true, AutoAdd.completes("Example Shopping", "Example Sh"))
+        assertEquals(false, AutoAdd.completes("Example Shopping", "ExampleShopping"))
+        assertEquals(false, AutoAdd.completes("Example Sh", "Example Shopping"))
+        assertEquals(false, AutoAdd.completes("Example Shopping", "Sample Sh"))
+    }
+
     @Test fun plausibleAliases() {
         assertEquals(true, AutoAdd.plausibleAlias("COCHIN RAHUMANI", "Cochin Rahumania Biriyani"))
         assertEquals(true, AutoAdd.plausibleAlias("RAHUL C R", "Rahul Chandran"))
