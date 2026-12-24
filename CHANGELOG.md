@@ -1,4 +1,8 @@
 # Changelog
+## Unreleased
+
+- App updates: a beta is offered the stable release of the same version (0.12.0-beta1 → 0.12.0), and the Beta releases switch offers betas; before, both said "You're on the latest version"
+
 ## 0.12.0
 
 Stable release of everything in 0.12.0-beta1, plus one fix:

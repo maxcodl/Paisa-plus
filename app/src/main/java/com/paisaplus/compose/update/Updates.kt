@@ -65,21 +65,24 @@ private val QUIET_AFTER_LATER_MS = TimeUnit.HOURS.toMillis(6)
 /** A newer app release on GitHub with its APK; [sha256] is GitHub's own asset digest, required before installing. */
 data class AppRelease(val version: String, val name: String, val notes: String, val page: String, val apkUrl: String, val apkBytes: Long, val sha256: String?)
 
-/** App releases are tagged `v1.2.3` (model packs live in the same repo as `models-v1` and are skipped). */
-private val appTag = Regex("""^v(\d+(?:\.\d+)*)$""")
+/** App releases are tagged `v1.2.3` or `v1.2.3-beta1` (model packs live in the same repo as `models-v1` and are skipped). */
+internal val appTag = Regex("""^v\d+(\.\d+)*(-beta\d+)?$""")
 
 private fun versionParts(v: String) = v.removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
 
-/** Numeric dotted compare: 0.10.0 > 0.9.2. A "-dev" (debug) install counts as older than the release of its number. */
+/** Order among versions of one number: a debug build ("-dev"), then beta1, beta2, ..., then the stable release. */
+private fun stage(v: String): Int =
+    if (v.endsWith("-dev")) 0 else Regex("""-beta(\d+)$""").find(v)?.groupValues?.get(1)?.toInt() ?: Int.MAX_VALUE
+
+/** Numeric dotted compare: 0.10.0 > 0.9.2; with equal numbers the [stage] decides: 0.12.0 > 0.12.0-beta1. */
 internal fun newer(candidate: String, installed: String): Boolean {
-    if (installed.endsWith("-dev") && versionParts(candidate) == versionParts(installed)) return true
     val a = versionParts(candidate)
     val b = versionParts(installed)
     for (i in 0 until maxOf(a.size, b.size)) {
         val d = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
         if (d != 0) return d > 0
     }
-    return false
+    return stage(candidate) > stage(installed)
 }
 
 fun installedVersion(ctx: Context): String =
