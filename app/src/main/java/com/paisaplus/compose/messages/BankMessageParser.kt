@@ -30,12 +30,24 @@ object BankMessageParser {
     private val exclusions = rx("""\b(otp|one[ -]time|verification code|password|pin|cvv|failed|failure|declined|unsuccessful|pending|will be|would be|to be debited|scheduled|upcoming|autopay request|payment request|collect request|due|statement|eligible|apply now|claim|verify kyc|update kyc|click here|not debited|not credited)\b""")
     private val foreignCurrency = rx("""\b(USD|EUR|GBP|AED|LKR|CAD|AUD|SGD|JPY)\b|[$€£]""")
     private val links = rx("""https?://|www\.|\b[a-z0-9-]+\.(com|in|net|org|xyz|click|link)\b""")
-    private val action = rx("""(?<![a-z])(?:debited|credited|spent|withdrawn|received|refunded|deposited|charged|paid|sent|payment of|credit of|debit of|debit transaction of|credit transaction of)\b|\b(?:dr|cr)\.?(?=\s*(?:INR|Rs|₹))|\b(?:dr|cr)\.(?=\s+from\b)""")
-    private val amount = rx("""(?:INR\b|Rs\.?|₹)\s*:?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![0-9.,])""")
+    private val action = rx("""(?<![a-z])(?:debited|credited|spent|withdrawn|received|refunded|deposited|charged|paid|sent(?!\s+by\b)|transferred(?=\s+from\b)|payment of|credit of|debit of|debit transaction of|credit transaction of)\b|\b(?:dr|cr)\.?(?=\s*(?:INR|Rs|₹))|\b(?:dr|cr)\.(?=\s+from\b)|\bdebit(?=\s*:\s*(?:INR|Rs|₹))|\b(?:debit|credit)(?=\s+(?:by|for)\s[^.;\n]{1,40}?\sof\s+(?:INR|Rs|₹))""")
+    private val amount = rx("""(?:INR\b|Rs\.?|₹)\s*:?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?![0-9]|\.[0-9])""")
     private val validMoney = Regex("""(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?""")
-    private val account = rx("""\b(?:a/c|acct|account|acc|card|ac)\s*(?:(?:no\.?|number|ending(?:\s+with)?|ends?\s+with|xx)\s*[:.-]?\s*)*(?:[0-9]*[xX*•]+)*(\d{3,18})\b""")
-    private val reference = rx("""\b(?:upi\s+ref(?:erence)?|rrn|ref(?:erence)?|utr|txn\s*(?:id|no)|transaction\s*(?:id|no))\.?\s*(?:number\b|no\.?)?\s*(?:is\b)?\s*[:#.-]?\s*((?=[a-z]*\d)[a-z0-9]{6,40})\b|\bUPI\s*[:#-]?\s*(\d{8,20})\b""")
-    private val payee = rx("""(?:\bfor\s+UPI-\d+-|\bInfo\s*:\s*|\bat\s+|\bon\s+(?=[A-Za-z])|\bto\s+(?!your\b|dispute\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9]))|\bfrom\s+(?!your\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9])))(.+?)(?=\s+(?:on|using|via|from|to|at|ref|upi|avl|available|balance)\b|[.;\n]|$)""")
+    private val account = rx("""\b(?:a/c|acct|account|acc|card|ac)\s*(?:(?:no\.?|number|ending(?:\s+with)?|ends?\s+with|xx)\s*[:.-]?\s*)*(?:(?:[0-9]*[xX*•]+)*|\.{2,})(\d{3,18})\b""")
+    private val reference = rx("""\b(?:upi\s+ref(?:erence)?|rrn|ref(?:erence)?|utr|txn\s*(?:id|no)|transaction\s*(?:id|no))\.?\s*(?:number\b|no\.?)?\s*(?:is\b)?\s*[:#.-]?\s*((?=[a-z]*\d)[a-z0-9]{6,40})\b|\bUPI\s*[:#-]?\s*(\d{8,20})\b|\b(?:UPI|IMPS)/(?:[a-z0-9]{2,5}/)?([a-z]?\d{9,18})(?=/)""")
+    private val payee = rx("""(?:\bfor\s+UPI-\d+-|\bInfo\s*:\s*|\bat\s+|\bon\s+(?=[A-Za-z])|\bto(?:\s+|:\s*)(?!your\b|dispute\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9]))|\bfrom\s+(?!your\b|(?:a/c|account|acct|card|ac)(?=\b|[xX*•0-9])))(.+?)(?=\s+(?:on|using|via|from|to|at|ref|upi|avl|available|balance)\b|[.;\n]|$)""")
+    /** Payees written in their own shape, tried before the general [payee]: "UPI/DR/123456789012/NAME", "@UPI_NAME 24-08-2025" (Yes Bank), the line under the time (Axis), "sent by NAME" (Federal), "debited for payee NAME" and "towards NAME". */
+    private val shapedPayees = listOf(
+        rx("""\b(?:UPI|IMPS)/(?:[a-z0-9]{2,5}/)?[a-z]?\d{9,18}/([^/\n.;]+?)(?=\s+(?:value|on|ref)\b|[/.;\n]|$)"""),
+        rx("""@UPI_(.+?)(?=\s+\d{1,2}-\d{1,2}-\d{2,4}\b)"""),
+        rx("""\b\d{1,2}:\d{2}(?::\d{2})?(?: IST)? ?\n ?(?!avl\b|bal\b|not\b|if\b|UPI/|IMPS/)([a-z][^\n]{1,60}?) ?(?=\n)"""),
+        rx("""\bsent\s+by\s+(.+?)(?=\s+(?:on|via|ref)\b|[.;\n]|$)"""),
+        rx("""\bpayee\s+(.+?)(?=\s+(?:for|on|ref)\b|[;\n]|$)"""),
+        rx("""\btowards\s+(?!your\b|payment\b|UPI/|IMPS/|ACH\b)(.+?)(?=\s+(?:for|on|via|using|ref|value|rrn)\b|\.(?!\S)|[;\n]|$)"""),
+    )
+    /** A UPI ID as payee, whole ("VPA some.shop@bank"); the general pattern stops at its first dot. */
+    private val vpaPayee = rx("""\b(?:to|from|towards|at|payee)\s+(?:VPA\s+)?([a-z0-9][a-z0-9._-]*@[a-z][a-z0-9]*)\b""")
+    private val dateAsName = rx("""^[a-z]{3,9}\s+\d{1,2},?\s+\d{4}$""")
     private val axioLink = rx("""https://u\.axio\.ac/\S*""")
     private val beneficiaryCredit = rx(""";\s*([a-z0-9][a-z0-9 @&'_/-]{1,90}?)\s+credited(?=[.;])|\band\s+credited\s+to\s+(.+?)(?=\s+(?:via|on|ref)\b|[.;]|$)""")
     private val ownedAccountWords = rx("""\b(account|a/c|acct|card|bank|your|my|own|another)\b""")
@@ -46,8 +58,8 @@ object BankMessageParser {
     /** A credit card bill payment reaching the card: "Payment of INR 34,000 has been received on your Credit Card". */
     private val cardPayment = rx("""\bpayment\b.*\bcredit card\b.*\b(?:received|credited|processed)\b|\b(?:received|credited)\b.*\bpayment\b.*\bcredit card\b|\breceived payment\b.*\bcredit card\b|\bpayment\b.*\b(?:received|credited)\b.*\bcredit card\b""")
     /** Second leg of a transfer: "Acct XXX002 debited ... Acct XXX626 credited." The alert is the debit. */
-    private val secondLeg = rx("""[.;]\s*(?:a/c|acct|account|acc)\s*[xX*•]*(\d{3,})\s+credited""")
-    private val balance = rx("""\b(?:avl|avail(?:able)?|bal(?:ance)?|limit|outstanding|reward|cashback)\b""")
+    private val secondLeg = rx("""[.;]\s*(?:a/c|acct|account|acc)\s*[xX*•]*(\d{3,})\s+credited|\band\s+(?:a/c|acct|account)\s*(?:no\.?)?\s*[xX*•]*(\d{3,})\s+credited\b|\band\s+credited\s+to\s+(?:a/c|acct|account)\s*(?:no\.?)?\s*[xX*•]*(\d{3,})\b""")
+    private val balance = rx("""\b(?:avl(?:bl)?(?:bal)?|aval|avail(?:able)?|(?:ac|clr)?bal(?:ance)?|limit|outstanding|reward|cashback)\b""")
 
     /** An OTP, failed, future or informational message: known not to be a payment, unlike one the parser just can't read. */
     fun knownNotPayment(text: String) = exclusions.containsMatchIn(text) || (mandate.containsMatchIn(text) && !debitedWord.containsMatchIn(text))
@@ -86,7 +98,7 @@ object BankMessageParser {
         }
         if (actions.isEmpty()) return ignored("No completed transaction action")
         // Mixed debit/credit statements often describe a transfer's two legs; never guess ownership.
-        fun isCredit(a: String) = a.lowercase(Locale.ROOT) in setOf("credited", "received", "refunded", "deposited", "cr.", "cr", "credit of", "credit transaction of")
+        fun isCredit(a: String) = a.lowercase(Locale.ROOT) in setOf("credited", "received", "refunded", "deposited", "cr.", "cr", "credit of", "credit transaction of", "credit")
         // A card bill payment is a credit to the card even though it says "payment of".
         if (cardPayment.containsMatchIn(text)) actions = actions.filter { isCredit(it.value) }.ifEmpty { actions.map { it } }
         val cardPaid = cardPayment.containsMatchIn(text)
@@ -109,12 +121,23 @@ object BankMessageParser {
         val score = MessageModel.score(text)
         if (score < MessageModel.THRESHOLD) return ignored("Local model is uncertain; enter manually")
         val beneficiaryName = beneficiary?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.trim()
-        val merchant = beneficiaryName ?: payee.findAll(text).map { it.groupValues[1].trim().replace(Regex("^\\d{6,}\\s+"), "").take(100) }
-            .firstOrNull { it.isNotBlank() && !it.startsWith("INR", true) && !it.startsWith("Rs", true) && !it.first().isDigit() && it.first() != '+' && !ownedAccountWords.containsMatchIn(it) }
+        val merchant = beneficiaryName ?: payeeIn(text)
         return MessageParseResult.Candidate(ParsedBankMessage(
             money, if (cardPaid || isCredit(firstAction.value)) TransactionType.INCOME else TransactionType.EXPENSE,
             suffix, merchant, ref, rx("\\bUPI\\b").containsMatchIn(text), score, hasLink,
-            leg?.groupValues?.get(1)?.takeLast(4),
+            leg?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.takeLast(4),
         ))
     }
+
+    private fun payeeIn(text: String): String? =
+        (shapedPayees.asSequence().mapNotNull { it.find(text) } + vpaPayee.findAll(text) + payee.findAll(text))
+            .map { cleanPayee(it.groupValues[1]) }
+            .firstOrNull { it.any(Char::isLetter) && !it.startsWith("INR", true) && !it.startsWith("Rs", true) && !it.first().isDigit() && it.first() != '+' && !it.startsWith("if not", true) && !it.contains(", you ", true) && !dateAsName.matches(it) && !ownedAccountWords.containsMatchIn(it.substringBefore('@')) }
+
+    /** Without the parts around the name: a leading phone number or "VPA", a trailing "(UPI", and the UPI ID after "NAME-". */
+    private fun cleanPayee(raw: String): String = raw.trim()
+        .replace(rx("""^\d{6,}\s+|^VPA\s+"""), "")
+        .replace(rx("""\s*\(.*$"""), "")
+        .replace(rx("""^([a-z][a-z .]*[a-z])-\S+@\S+$"""), "$1")
+        .trim().take(100)
 }

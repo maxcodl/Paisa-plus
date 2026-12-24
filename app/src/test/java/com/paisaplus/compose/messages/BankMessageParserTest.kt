@@ -145,4 +145,36 @@ class BankMessageParserTest {
         assertTrue(saved in fingerprintsWithoutReference(a, parsed(a), at + 9 * 60_000L))
         assertFalse(saved in fingerprintsWithoutReference(b, parsed(b), at))
     }
+
+    /** Payees in the shapes each bank uses (made-up names and numbers). */
+    @Test fun payeesInEachBanksOwnShape() {
+        fun name(body: String) = AutoAdd.payee(parsed(body).merchant, body)
+        assertEquals("Corner Cafe", name("Spent INR 131\nAxis Bank Card no. XX0000\n05-10-25 09:43:27 IST\nCORNER CAFE\nAvl Limit: INR 1000.00\nNot you? SMS BLOCK 0000 to 910000000000"))
+        assertEquals("Corner Cafe", name("INR 56.00 spent on YES BANK Card X0000 @UPI_CORNER CAFE 24-08-2025 06:03:40 am. Avl Lmt INR 1,000.00. SMS BLKCC 0000 to 9100000000 if not you"))
+        assertEquals("Corner Cafe Shop", name("Rs 450.75 debited via UPI on 16-08-2024 14:22:10 to VPA corner.cafe.shop@examplebank.Ref No 100000000001.Small txns?Use UPI Lite!-Federal Bank"))
+        assertEquals("Asha Example", name("Asha, you've received INR 10,509.09 in your Account XXXXXXXX0000. Woohoo! It was sent by ASHA EXAMPLE on March 19, 2025. -Federal Bank"))
+        assertNull(name("Asha, you've received INR 10,509.09 in your Account XXXXXXXX0000. Woohoo! It was sent by 0000 on July 25, 2024. -Federal Bank"))
+        assertEquals("Corner Cafe", name("A/c *XX0000 debited by Rs 1234.00 towards corner.cafe@icici. RRN: 100000000001. Not You? call 10000000- IndusInd Bank."))
+        assertEquals("Asha Example", name("Your a/c XX0000 debited for payee ASHA EXAMPLE for Rs. 150.00\non 2026-03-25, ref 100000000001.If not you, report to your bank immediately-IOB."))
+        assertEquals("Asha Example", name("Rs.1500.00 transferred from A/c ...0000 to:ASHA EXAMPLE. Total Bal:Rs.15000.00CR. Avlbl Amt:Rs.15000.00(10-11-2025 10:30:00) - Bank of Baroda"))
+        assertNull(name("A/c XX0000 debited with Rs.5000.00,21-11-2025 13:23:22 thru card XX0001  . Out of 5 free txn on PNB ATM, you utilized 1 txn. Bal 27000.00 CR.-PNB"))
+        assertEquals("Salary", name("ICICI Bank Account XX000 credited:Rs. 18,832.00 on 28-Feb-25. Info INF*000100000000*EXMP SAL FE. Available Balance is Rs. 28,076.14."))
+        val slashes = parsed("INR 180.00 debited from A/c XXXXXXXXXX0000 towards UPI/DR/D100000000001/Corner Caf Value 16-NOV-2025 . Clear Bal is INR 9999.99. Bandhan Bank")
+        assertEquals("Corner Caf", slashes.merchant); assertEquals("D100000000001", slashes.reference)
+    }
+
+    @Test fun moreBankWordingsAreRead() {
+        val received = parsed("Asha, you've received INR 10,509.09 in your Account XXXXXXXX0000. Woohoo! It was sent by ASHA EXAMPLE on March 19, 2025. -Federal Bank")
+        assertEquals(TransactionType.INCOME, received.type); assertEquals(1050909L, received.amountPaise)
+        // The amount may be followed by a comma or a full stop.
+        assertEquals(500000L, parsed("Ac XX0000 Debited with Rs.5000.00, 20-02-2026 07:47:16. Aval Bal Rs.27000.00 CR. Helpline 10000000-PNB").amountPaise)
+        assertEquals(23000L, parsed("Dear Customer, Your A/C XXXXX900000 has a debit by transfer of Rs 230.00 on 18/09/25. Avl Bal Rs 6,500.00.-SBI").amountPaise)
+        val credit = parsed("Dear Customer, Your A/C XXXXX300000 has a credit by Cheque of Rs 12,07,000.00 on 07/10/22. Avl Bal Rs 18,06,500.00.-SBI")
+        assertEquals(TransactionType.INCOME, credit.type)
+        // Your account debited, someone's credited: the alert is the debit.
+        val sent = parsed("Your a/c XX0001 is debited for Rs. 302.00 on 03-12-2025 15:49 and credited to a/c XX0002 (UPI Ref no 100000000001).Plz call 10000000 if not done by you.")
+        assertEquals(TransactionType.EXPENSE, sent.type); assertEquals("0001", sent.accountSuffix); assertEquals("0002", sent.counterSuffix)
+        // Your account credited from another: still not guessed.
+        assertTrue(BankMessageParser.parse("Your a/c no. XXXXXXXX0001 is credited for Rs.10.00 on 24-04-25 and debited from a/c no. XXXXXXXX0002 (UPI Ref no 100000000001).") is MessageParseResult.Ignored)
+    }
 }

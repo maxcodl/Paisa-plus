@@ -3,6 +3,7 @@
 
 - A second payment of the same amount soon after the first is no longer dropped when it went to someone else
 - Bank references written as "Ref. No.: 1234…" (ICICI), "Reference Number 1234…" or "Ref No is 1234…" are read; a word is never taken as the reference
+- More bank alerts are read, with better payee names: Axis and Yes Bank cards, Federal "received… sent by", whole UPI IDs, UPI/DR/… codes, SBI "debit by transfer", PNB and Bank of Baroda
 - Card tiles show when the next bill comes out and when to pay it ("Next bill 5 Jan · pay by 25 Jan"); before, the payment date was shown as the bill date
 - Smart rules (Settings › SMS & AI): set the category by payee, amount, direction or account, and apply them to past payments still in Other
 - Unread messages: payment-like alerts that couldn't be read, with the reason; copy one with its digits hidden

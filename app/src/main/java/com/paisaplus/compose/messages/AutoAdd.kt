@@ -46,7 +46,7 @@ object AutoAdd {
     private val upiWords = rx("""\b(upi|vpa|imps|bhim)\b|@[a-z]{2,}\b""")
     private val cardWords = rx("""\b(credit|debit)\s+card\b|\bcard\s*(no\.?|ending|xx)""")
     private val tap = rx("""\b(contactless|tap(ped)?\s*(and|&|to)?\s*pay|nfc)\b""")
-    private val salary = rx("""\bsalary\b""")
+    private val salary = rx("""\bsalary\b|\binf\*[^*]+\*[^*.]*\bsal\b""")
     private val recharge = rx("""\b(recharge|jio|airtel|vodafone|bsnl|vi prepaid)\b""")
     /** Axio's Amazon Pay Later alert (also the EMI wording, whose amount includes interest): no account digits, reference or shop, only the amount. */
     val payLater = rx("""thank(?:s| you) for availing\s+(?=.{0,40}pay ?later)(?:pay ?later credit of\s*)?(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
@@ -230,7 +230,7 @@ object AutoAdd {
         if (merchant == null && payLater.containsMatchIn(body)) return if (payLaterEmi.containsMatchIn(body)) "Amazon Pay Later EMI" else "Amazon Pay Later"
         val raw = merchant?.trim()?.trimEnd('.', ',')?.takeIf { it.length in 2..60 } ?: return null
         // Bank codes: "VPS*Thrikkaka" -> Thrikkaka; "INF*INFT*046078" / "BIL*INFT*FJD4" carry no name -> ask.
-        val m = if ('*' in raw) raw.substringAfterLast('*').takeIf { s -> s.count(Char::isLetter) >= 5 } ?: return null else raw
+        val m = if ('*' in raw) raw.split('*').lastOrNull { s -> s.count(Char::isLetter) >= 5 }?.trim() ?: return null else raw
         val name = if ('@' in m) m.substringBefore('@').replace(Regex("[._-]+"), " ") else m
         // Banks shout names ("ANUSURI SRI KOU", "OYOROOMS"): title-case them; keep 1–2 letter initials ("K S").
         return name.split(' ').filter { it.isNotBlank() }.joinToString(" ") { w ->
