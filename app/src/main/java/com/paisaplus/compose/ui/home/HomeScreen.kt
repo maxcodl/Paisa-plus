@@ -189,7 +189,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController, outer: PaddingValues) {
                     val inbox: com.paisaplus.compose.messages.MessageInboxViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
                     val pending by inbox.pending.collectAsStateWithLifecycle()
                     val toTag = remember(d.expenses, d.categories) {
-                        val fallback = com.paisaplus.compose.ui.settings.fallbackCategoryIds(d.categories)
+                        val fallback = com.paisaplus.compose.data.fallbackCategoryIds(d.categories)
                         d.expenses.count { com.paisaplus.compose.ui.settings.needsTagging(it, fallback) }
                     }
                     val count = pending.size + toTag

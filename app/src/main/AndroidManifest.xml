@@ -106,6 +106,8 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- Category and app buttons on the "Added" notification. -->
+        <receiver android:name=".messages.QuickTagReceiver" android:exported="false" />
         <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
 
         <!-- Optional Shizuku installs (Settings › App updates). -->

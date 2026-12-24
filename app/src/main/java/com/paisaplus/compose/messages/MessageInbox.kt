@@ -316,7 +316,7 @@ class MessageInboxRepository @Inject constructor(
             ?: AutoAdd.category(name, row.body, categories, db.expenses().list(), transfer) ?: run { ScanLog.note("no category fits"); return ADDED_TO_REVIEW }
         val added = confirm(fingerprint, account.id, category.id, name, auto = true, app = hint?.takeUnless { transfer }?.let { appOf(it.source) })
         if (added == 0L) return DUPLICATE
-        if (notify) AutoAddNotice.show(ctx, added, name, row.amountPaise / 100.0, row.type, account.name)
+        if (notify) showAdded(added)
         return AUTO_ADDED
     }
 
@@ -516,6 +516,25 @@ class MessageInboxRepository @Inject constructor(
         val kept = AutoAdd.aliasFor(db.payeeAlias().list(), row.merchant)
         return db.expenses().amountNear(amount, row.receivedAt - days3, row.receivedAt + days3)
             .any { !AutoAdd.isAnotherPayment(it, row.type, row.source, row.reference, row.merchant, kept) }
+    }
+
+    /** The "Added" notification for transaction [id], with buttons for what is still missing. */
+    private suspend fun showAdded(id: Long, answered: Boolean = false) {
+        val e = db.expenses().get(id) ?: return AutoAddNotice.cancel(ctx, id)
+        val categories = db.categories().list()
+        val ask = QuickTag.of(e, categories, db.expenses().list(), settings.messages.first().apps)
+        AutoAddNotice.show(ctx, e, db.accounts().get(e.accountId)?.name.orEmpty(), categories.firstOrNull { it.id == e.categoryId }?.name.orEmpty(), ask, answered)
+    }
+
+    /** A button on that notification: sets the [category] or [app] of transaction [id], unless either was deleted meanwhile. */
+    suspend fun quickTag(id: Long, category: Long?, app: com.paisaplus.compose.data.UpiApp?) {
+        db.withTransaction {
+            val e = db.expenses().get(id) ?: return@withTransaction
+            if (category != null && db.categories().list().any { it.id == category }) expenses.setCategory(listOf(id), category)
+            if (app != null) expenses.update(e.copy(upiApp = app.name))
+        }
+        showAdded(id, answered = true)
+        com.paisaplus.compose.widget.BalanceWidget.refresh(ctx)
     }
 
     fun unread() = db.unreadMessages().all()

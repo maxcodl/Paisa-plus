@@ -58,6 +58,8 @@ import com.paisaplus.compose.data.CardType
 import com.paisaplus.compose.data.CategoryEntity
 import com.paisaplus.compose.data.ExpenseEntity
 import com.paisaplus.compose.data.Money
+import com.paisaplus.compose.data.fallbackCategoryIds
+import com.paisaplus.compose.data.missingUpiApp
 import com.paisaplus.compose.data.TransactionType
 import com.paisaplus.compose.messages.AutoAdd
 import com.paisaplus.compose.messages.BankNotificationListener
@@ -84,11 +86,7 @@ private val whenFmt = DateTimeFormatter.ofPattern("d MMM, h:mm a")
  * fallback) or, for UPI, which app. Cleared by editing it or by "Looks right".
  */
 fun needsTagging(e: ExpenseEntity, fallbackCategories: Set<Long>) =
-    e.note?.startsWith(AUTO) == true && (e.categoryId in fallbackCategories || (e.type == TransactionType.EXPENSE && e.method == "UPI" && e.upiApp == null))
-
-/** The categories auto-add falls back to when it can't tell what a payment was for. */
-fun fallbackCategoryIds(categories: List<CategoryEntity>) =
-    categories.filter { c -> listOf("Other", "Others", "Miscellaneous", "Misc").any { c.name.trim().equals(it, ignoreCase = true) } }.map { it.id }.toSet()
+    e.note?.startsWith(AUTO) == true && (e.categoryId in fallbackCategories || e.missingUpiApp)
 
 /** Home's bell and Settings › SMS & AI › Review: new alerts to confirm, then auto-added payments missing details. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -139,7 +137,7 @@ fun PaymentsInboxScreen(app: AppViewModel, onBack: () -> Unit, onOpenTx: (Long) 
                                 Text(
                                     listOfNotNull(
                                         str(R.string.category).takeIf { e.categoryId in fallback },
-                                        str(R.string.upi_app).takeIf { e.type == TransactionType.EXPENSE && e.method == "UPI" && e.upiApp == null },
+                                        str(R.string.upi_app).takeIf { e.missingUpiApp },
                                     ).joinToString(" · ", prefix = str(R.string.missing) + ": "),
                                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

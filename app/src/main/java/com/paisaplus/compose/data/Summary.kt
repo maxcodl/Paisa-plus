@@ -15,6 +15,13 @@ fun ExpenseEntity.date(zone: ZoneId): LocalDate = Instant.ofEpochMilli(time).atZ
 fun transferIds(categories: List<CategoryEntity>): Set<Long> =
     categories.filter { it.name.trim().equals("Transfer", ignoreCase = true) }.map { it.id }.toSet()
 
+/** The categories auto-add falls back to when it can't tell what a payment was for. */
+fun fallbackCategoryIds(categories: List<CategoryEntity>) =
+    categories.filter { c -> listOf("Other", "Others", "Miscellaneous", "Misc").any { c.name.trim().equals(it, ignoreCase = true) } }.map { it.id }.toSet()
+
+/** Paid by UPI, but the alert didn't say from which app. */
+val ExpenseEntity.missingUpiApp get() = type == TransactionType.EXPENSE && method == PaymentMethod.UPI.name && upiApp == null
+
 /** Salary paid in a month's last this-many days counts toward the next month (paid on the 30th for the next). */
 const val EARLY_SALARY_DAYS = 3
 

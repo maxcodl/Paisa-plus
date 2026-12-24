@@ -931,4 +931,6 @@
     <string name="daily_check_summary">Looks through the last 2 days for alerts that were missed</string>
     <string name="daily_check_time">Check time</string>
     <string name="daily_check_found_x">%1$d added · %2$d waiting in Review</string>
+    <string name="which_category">Which category?</string>
+    <string name="paid_with_which_app">Paid with which app?</string>
 </resources>

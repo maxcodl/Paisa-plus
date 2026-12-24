@@ -45,6 +45,7 @@ import com.paisaplus.compose.data.CategoryEntity
 import com.paisaplus.compose.data.SmartRuleEntity
 import com.paisaplus.compose.data.SmartRules
 import com.paisaplus.compose.data.TransactionType
+import com.paisaplus.compose.data.fallbackCategoryIds
 import com.paisaplus.compose.ui.AmountField
 import com.paisaplus.compose.ui.AppViewModel
 import com.paisaplus.compose.ui.components.CategoryPicker

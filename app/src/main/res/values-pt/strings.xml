@@ -880,4 +880,6 @@
     <string name="daily_check_summary">Procura alertas perdidos nos últimos 2 dias</string>
     <string name="daily_check_time">Horário da verificação</string>
     <string name="daily_check_found_x">%1$d adicionados · %2$d para revisar</string>
+    <string name="which_category">Qual categoria?</string>
+    <string name="paid_with_which_app">Pago com qual app?</string>
 </resources>
