@@ -1,7 +1,15 @@
 # Changelog
-## Unreleased
+## 0.12.0
 
-- Payee names cut short by a statement are completed from the bank alert even when the statement dropped the spaces
+Stable release of everything in 0.12.0-beta1, plus one fix:
+
+- Missed payments: a second payment of the same amount soon after the first is no longer dropped, and ICICI's "Ref. No.:" references are read
+- More bank alerts are read, with better payee names
+- The "Added" notification has buttons for a missing category or UPI app
+- Smart rules, Unread messages and a daily SMS check in Settings › SMS & AI
+- Card tiles show when the next bill comes out and when to pay it
+- Database schema 13
+- New since the beta: payee names cut short by a statement are completed from the bank alert even when the statement dropped the spaces
 
 ## 0.12.0-beta1
 
